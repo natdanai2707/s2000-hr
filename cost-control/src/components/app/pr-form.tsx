@@ -65,10 +65,13 @@ interface Line {
   // บรรทัดเดียวในเอกสารที่รวมหลายรายการ BOQ แบ่งเป็นหลายการ์ดในกลุ่มเดียวกัน ยอดรวมของกลุ่มต้องเท่ายอดในเอกสาร
   split_group: string
   split_total: number | null
+  // ส่วนลดรายบรรทัด: ราคาก่อนลดและ % ที่ลด unit_price คือราคาหลังลดที่นับเป็นต้นทุน
+  list_price: string
+  discount_pct: string
 }
 
 function newLine(): Line {
-  return { key: newClientRef(), boq_item_id: '', search: '', qty: '', unit_price: '', supplier_id: '', supplier_name: '', variance_reason: '', buy_other: false, buy_unit: '', factor: '', doc_desc: '', doc_note: '', open: true, split_group: '', split_total: null }
+  return { key: newClientRef(), boq_item_id: '', search: '', qty: '', unit_price: '', supplier_id: '', supplier_name: '', variance_reason: '', buy_other: false, buy_unit: '', factor: '', doc_desc: '', doc_note: '', open: true, split_group: '', split_total: null, list_price: '', discount_pct: '' }
 }
 
 // null = ซื้อเป็นหน่วยอื่นแต่ยังไม่ระบุตัวแปลง (ผู้ใช้เว้นว่างได้) NaN = กรอกค่าที่ใช้ไม่ได้
@@ -103,6 +106,8 @@ function linesFromDocument(r: PurchaseDocumentResult, items: PrFormItem[], suppl
       factor: differ && rl.qty_factor ? String(rl.qty_factor) : '',
       doc_desc: rl.description,
       doc_note: rl.note ?? '',
+      list_price: rl.list_price !== null && rl.list_price !== undefined ? String(rl.list_price) : '',
+      discount_pct: rl.discount_pct !== null && rl.discount_pct !== undefined ? String(rl.discount_pct) : '',
       open: null,
     }
   })
@@ -147,6 +152,18 @@ function round2(n: number): number {
 // ยอดเงินของการ์ด (ไม่รวม VAT) ใช้กับกลุ่มที่แบ่งจากบรรทัดเดียวในเอกสาร
 function lineAmount(l: Line): number {
   return round2((Number(l.qty) || 0) * (Number(l.unit_price) || 0))
+}
+
+// ราคาหลังส่วนลดจากราคาก่อนลดและ % ลด
+function netPrice(list: string, pct: string): string {
+  const l = Number(list)
+  const d = Number(pct) || 0
+  if (list.trim() === '' || isNaN(l)) return ''
+  return round2(l * (1 - d / 100)).toFixed(2)
+}
+
+function hasDiscount(l: Line): boolean {
+  return l.list_price !== '' && Number(l.discount_pct) > 0
 }
 
 // ยอดในเอกสาร แบ่งแล้ว และที่เหลือของแต่ละกลุ่ม
@@ -212,15 +229,18 @@ export function PrForm({
   const [attachmentPath, setAttachmentPath] = useState<string | null>(initialDocument?.attachment_path ?? null)
   // ผู้ขายไม่ได้จด VAT: ราคาที่กรอกคือราคาจ่ายจริง ไม่มีช่องรวม VAT และยอดรวม VAT เท่ากับยอดจ่าย
   const [vatExempt, setVatExempt] = useState(initialDocument?.vat_exempt ?? false)
+  // ยอดตามเอกสาร (หลังส่วนลด ก่อน VAT) ไว้เทียบกับยอดที่บันทึก ถ้าเปลี่ยนเป็นไม่มี VAT หลังระบบถอด VAT ไปแล้ว ยอดจ่ายคือยอดรวม VAT
+  const printedRaw = initialDocument?.printed_total_excl_vat ?? null
+  const printedTotal = printedRaw === null ? null : vatExempt && initialDocument?.vat_removed ? addVat(printedRaw) : printedRaw
+
   // เอกสารที่ระบบถอด VAT ออกจากราคาไปแล้ว ถ้าผู้ใช้บอกว่าไม่มี VAT ให้คืนราคาเป็นยอดจ่ายจริง และกลับกันเมื่อยกเลิก
   function toggleVatExempt(on: boolean) {
     setVatExempt(on)
     if (!initialDocument?.vat_removed) return
     setLines(ls =>
       ls.map(l => {
-        const n = Number(l.unit_price)
-        if (l.unit_price === '' || isNaN(n)) return l
-        return { ...l, unit_price: (on ? addVat(n) : removeVat(n)).toFixed(2) }
+        const conv = (t: string) => (t === '' || isNaN(Number(t)) ? t : (on ? addVat(Number(t)) : removeVat(Number(t))).toFixed(2))
+        return { ...l, unit_price: conv(l.unit_price), list_price: conv(l.list_price) }
       })
     )
   }
@@ -362,7 +382,7 @@ export function PrForm({
       if (e.ev!.requiresReason && !e.line.variance_reason.trim()) return bad('กรุณาระบุเหตุผล (เกิน BOQ เกินราคาที่ทดไว้ หรือนอก BOQ)')
       payloadLines.push({
         boq_item_id: e.item.id,
-        description: e.item.description,
+        description: hasDiscount(e.line) ? `${e.item.description} (ราคา ${formatBaht(Number(e.line.list_price))} ลด ${formatQty(Number(e.line.discount_pct))}%)` : e.item.description,
         qty,
         unit: e.line.buy_other ? e.line.buy_unit.trim() : e.item.unit,
         unit_price: price,
@@ -480,6 +500,7 @@ export function PrForm({
                   {line.qty !== '' && line.unit_price !== '' && (
                     <span className="tabular text-muted-foreground">
                       {formatQty(Number(line.qty))} {unitLabel} × {formatBaht(Number(line.unit_price))}
+                      {hasDiscount(line) && ` (ลด ${formatQty(Number(line.discount_pct))}% จาก ${formatBaht(Number(line.list_price))})`}
                     </span>
                   )}
                   {line.split_group && <span className="rounded-sm bg-brand-tint px-1.5 py-0.5 font-semibold text-primary">แบ่งจากบรรทัดในเอกสาร</span>}
@@ -576,10 +597,35 @@ export function PrForm({
             <FormField label={`ปริมาณ${line.buy_other && line.buy_unit ? ` (${line.buy_unit})` : item?.unit ? ` (${item.unit})` : ''}`}>
               <Input type="number" step="0.001" min="0" inputMode="decimal" value={line.qty} onChange={e => update(line.key, { qty: e.target.value })} required />
             </FormField>
+            {line.list_price !== '' || line.discount_pct !== '' ? (
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-card p-3">
+                <FormField label="ราคาก่อนลด (ต่อหน่วย ไม่รวม VAT)">
+                  <Input
+                    type="number" step="0.01" min="0" inputMode="decimal"
+                    value={line.list_price}
+                    onChange={e => update(line.key, { list_price: e.target.value, unit_price: netPrice(e.target.value, line.discount_pct) || line.unit_price })}
+                  />
+                </FormField>
+                <FormField label="ส่วนลด (%)">
+                  <Input
+                    type="number" step="0.01" min="0" max="100" inputMode="decimal"
+                    value={line.discount_pct}
+                    onChange={e => update(line.key, { discount_pct: e.target.value, unit_price: netPrice(line.list_price, e.target.value) || line.unit_price })}
+                  />
+                </FormField>
+                <button type="button" className="col-span-2 justify-self-start text-sm font-semibold text-primary underline" onClick={() => update(line.key, { list_price: '', discount_pct: '' })}>
+                  ไม่มีส่วนลด
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="justify-self-start text-sm font-semibold text-primary underline" onClick={() => update(line.key, { list_price: line.unit_price, discount_pct: '' })}>
+                + ใส่ส่วนลดรายบรรทัด
+              </button>
+            )}
             <VatPriceInput
-              label={line.buy_other && line.buy_unit ? `ราคาต่อ${line.buy_unit}` : 'ราคาต่อหน่วย'}
+              label={`${line.buy_other && line.buy_unit ? `ราคาต่อ${line.buy_unit}` : 'ราคาต่อหน่วย'}${line.list_price !== '' ? 'หลังลด' : ''}`}
               value={line.unit_price}
-              onChange={v => update(line.key, { unit_price: v })}
+              onChange={v => update(line.key, { unit_price: v, list_price: '', discount_pct: '' })}
               required
               invalid={!!ev?.priceOverThreshold}
               exempt={vatExempt}
@@ -679,6 +725,14 @@ export function PrForm({
 
       <div className="rounded-xl border border-border bg-card p-4 text-sm">
         <div className="flex justify-between"><span className="text-muted-foreground">{vatExempt ? 'มูลค่ารวม (ไม่มี VAT)' : 'มูลค่ารวม (ไม่รวม VAT)'}</span><span className="tabular font-semibold">{formatBaht(routing.total)} บาท</span></div>
+        {printedTotal !== null && (
+          <div className={cn('mt-2 rounded-lg px-3 py-2', Math.abs(printedTotal - routing.total) <= 0.05 ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger-fg')}>
+            ยอดตามเอกสาร {formatBaht(printedTotal)} บาท ·{' '}
+            {Math.abs(printedTotal - routing.total) <= 0.05
+              ? 'ตรงกับยอดที่บันทึก'
+              : `ยอดที่บันทึก${routing.total > printedTotal ? 'มากกว่า' : 'น้อยกว่า'}เอกสาร ${formatBaht(Math.abs(printedTotal - routing.total))} บาท ตรวจราคาและส่วนลดแต่ละบรรทัด`}
+          </div>
+        )}
         {!vatExempt && <div className="flex justify-between mt-1"><span className="text-muted-foreground">มูลค่ารวม (รวม VAT)</span><span className="tabular">{formatBaht(addVat(routing.total))} บาท</span></div>}
         {directMode ? (
           <p className="text-xs text-muted-foreground mt-2">บันทึกแล้วนับเป็นต้นทุนจริงของโครงการทันที ไม่ต้องอนุมัติ ออกใบสั่งซื้อ หรือรับของ</p>

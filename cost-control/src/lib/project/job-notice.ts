@@ -84,18 +84,24 @@ export function parseJobNotice(text: string): JobNotice {
   return notice
 }
 
-// รหัสโครงการตามแบบที่ใช้อยู่: รหัสงานต่อด้วยเลข V ในวงเล็บ เช่น A6911-05(V107) ชื่อโครงการไม่ใส่เลข V ซ้ำ
+// รหัสโครงการตามแบบที่ใช้อยู่: รหัสงาน เว้นวรรค แล้วเลข V ในวงเล็บ เช่น A6911-05 (V107) ชื่อโครงการไม่ใส่เลข V ซ้ำ
 export function projectCodeFromNotice(n: JobNotice): string {
-  return normalizeProjectCode(n.version ? `${n.code ?? ''}(${n.version})` : n.code ?? '')
+  return normalizeProjectCode(n.version ? `${n.code ?? ''} (${n.version})` : n.code ?? '')
 }
 
 export function projectNameFromNotice(n: JobNotice): string {
   return (n.title ?? '').trim()
 }
 
-// ตัวพิมพ์ใหญ่ ไม่มีช่องว่างรอบวงเล็บ: "a6911-07 ( v109 )" -> "A6911-07(V109)"
+// ตัวพิมพ์ใหญ่ เว้นวรรคหนึ่งช่องก่อนวงเล็บ ไม่มีช่องว่างในวงเล็บ: "a6911-07( v109 )" -> "A6911-07 (V109)"
 export function normalizeProjectCode(code: string): string {
-  return code.trim().toUpperCase().replace(/\s*\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s+/g, ' ')
+  return code
+    .trim()
+    .toUpperCase()
+    .replace(/\s*\(\s*/g, ' (')
+    .replace(/\s*\)/g, ')')
+    .replace(/\s+/g, ' ')
+    .replace(/^ \(/, '(')
 }
 
 const norm = (s: string) => cleanName(s).replace(/\s+/g, '').toLowerCase()
