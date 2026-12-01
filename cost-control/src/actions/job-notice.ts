@@ -58,7 +58,7 @@ export async function readJobNotice(fd: FormData): Promise<ActionResult<JobNotic
   const [{ data: profiles }, { data: branches }, { data: dup }, { data: customers }] = await Promise.all([
     supabase.from('profiles').select('id, full_name, role').eq('is_active', true),
     supabase.from('branches').select('id, code'),
-    supabase.from('projects').select('id, name').eq('code', projectCodeFromNotice(n)).maybeSingle(),
+    supabase.from('projects').select('id, name, code').ilike('code', `${n.code}%`).limit(20),
     n.customer_hint
       ? supabase.from('projects').select('customer_name').ilike('customer_name', `%${n.customer_hint}%`).limit(20)
       : Promise.resolve({ data: [] as { customer_name: string | null }[] }),
@@ -101,7 +101,12 @@ export async function readJobNotice(fd: FormData): Promise<ActionResult<JobNotic
       customer_name: customer ?? n.customer_hint ?? '',
       branch_id: branch?.id ?? '',
       people,
-      duplicate: dup ? { id: dup.id, name: dup.name } : null,
+      // งานเดิมอาจบันทึกรหัสแบบไม่เว้นวรรค A6911-05(V107) เทียบหลังจัดรูปแล้ว
+      duplicate: (() => {
+        const want = projectCodeFromNotice(n)
+        const hit = (dup ?? []).find(p => normalizeProjectCode(p.code) === want)
+        return hit ? { id: hit.id, name: hit.name } : null
+      })(),
       notes,
     },
   }

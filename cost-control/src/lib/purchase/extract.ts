@@ -13,8 +13,10 @@ const Line = z.object({
   description: z.string().describe('ชื่อสินค้าหรืองานตามที่เขียนในเอกสาร'),
   qty: z.number().nullable().describe('ปริมาณตามที่พิมพ์ในเอกสาร null ถ้าอ่านไม่ออก'),
   unit: z.string().nullable().describe('หน่วยตามเอกสาร เช่น เส้น แผ่น กก. ชุด'),
-  unit_price: z.number().nullable().describe('ราคาต่อหน่วยตามที่พิมพ์ ห้ามคำนวณเอง null ถ้าไม่มีหรืออ่านไม่ออก'),
-  line_total: z.number().nullable().describe('จำนวนเงินของบรรทัดตามที่พิมพ์ ห้ามคำนวณเอง'),
+  unit_price: z.number().nullable().describe('ราคาต่อหน่วยก่อนส่วนลดของบรรทัด ตามที่พิมพ์ ห้ามคำนวณเอง null ถ้าไม่มีหรืออ่านไม่ออก'),
+  discount_pct: z.number().nullable().describe('ส่วนลดของบรรทัดเป็นเปอร์เซ็นต์ตามที่พิมพ์ เช่น 16 สำหรับ 16% null ถ้าบรรทัดนี้ไม่มีส่วนลดหรือส่วนลดเป็นเงิน'),
+  discount_amount: z.number().nullable().describe('ส่วนลดของบรรทัดเป็นจำนวนเงินรวมทั้งบรรทัดตามที่พิมพ์ null ถ้าไม่มีหรือเป็นเปอร์เซ็นต์'),
+  line_total: z.number().nullable().describe('จำนวนเงินของบรรทัดหลังหักส่วนลดของบรรทัด ตามที่พิมพ์ ห้ามคำนวณเอง'),
   boq_index: z.number().int().nullable().describe('เลข [n] ของรายการ BOQ ที่ตรงกับบรรทัดนี้ null ถ้าไม่ตรงรายการใดเลย'),
   qty_factor: z
     .number()
@@ -48,8 +50,13 @@ export type ExtractedDoc = z.infer<typeof DocSchema>
 
 // เอกสารที่อ่านแล้วแต่ยังไม่รู้โครงการ ฝั่งเบราว์เซอร์ส่งกลับมาตอนผู้ใช้เลือกโครงการ ตรวจรูปแบบก่อนใช้
 export function parseExtractedDoc(v: unknown): ExtractedDoc | null {
-  // เอกสารที่อ่านก่อนมีช่อง has_vat ถือว่ามี VAT ตามเดิม
-  const r = DocSchema.safeParse(v && typeof v === 'object' ? { has_vat: true, ...v } : v)
+  // เอกสารที่อ่านก่อนมีช่อง has_vat หรือส่วนลดรายบรรทัด ถือว่ามี VAT และไม่มีส่วนลดรายบรรทัด
+  const withDefaults = (o: Record<string, unknown>) => ({
+    has_vat: true,
+    ...o,
+    lines: Array.isArray(o.lines) ? o.lines.map(l => ({ discount_pct: null, discount_amount: null, ...(l as object) })) : o.lines,
+  })
+  const r = DocSchema.safeParse(v && typeof v === 'object' ? withDefaults(v as Record<string, unknown>) : v)
   return r.success ? r.data : null
 }
 
@@ -82,6 +89,8 @@ const SYSTEM = `คุณคือผู้ช่วยอ่านเอกส�
    ถ้าเอกสารไม่มี VAT เลย เช่น ผู้ขายเป็นบุคคลธรรมดา (นาย นาง น.ส.) บิลเงินสดหรือใบสำคัญรับเงินที่ไม่มีบรรทัด VAT
    และไม่ได้เขียนว่าใบกำกับภาษีหรือราคารวม VAT ให้ has_vat = false และ prices_include_vat = false อย่าเดาว่ารวม VAT
 6. บรรทัดค่าขนส่งหรือค่าบริการให้ใส่เป็นรายการด้วย
+   ถ้าตารางมีคอลัมน์ส่วนลดรายบรรทัด (เช่น 16% หรือเป็นบาท) ใส่ใน discount_pct หรือ discount_amount ตามที่พิมพ์
+   unit_price คือราคาก่อนลด line_total คือจำนวนเงินหลังลดของบรรทัดนั้น ส่วนลดท้ายบิลใส่ใน discount
 7. เอกสารของเอส-2000 มักมีช่อง JOB หรือเลขงาน เช่น A6910-05(V100) ให้ใส่ใน job_reference ตามที่พิมพ์
    แล้วเลือกโครงการที่เลขงานตรงกันใน project_index ถ้าไม่มีเลขงาน ดูจากชื่องานหรือสถานที่ในหมายเหตุ ถ้าไม่แน่ใจให้ null`
 

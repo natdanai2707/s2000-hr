@@ -14,7 +14,7 @@ describe('ข้อความแจ้งเปิด Job', () => {
     expect(n.version).toBe('V107')
     expect(n.title).toBe('งานพับขั้นบันได')
     expect(n.customer_hint).toBe('รวินท์')
-    expect(projectCodeFromNotice(n)).toBe('A6911-05(V107)')
+    expect(projectCodeFromNotice(n)).toBe('A6911-05 (V107)')
     expect(projectNameFromNotice(n)).toBe('งานพับขั้นบันได')
     expect(n.people).toEqual([
       { role: 'project_manager', label: 'ผู้รับผิดชอบ', name: 'ณรงค์ฤทธิ์' },
@@ -36,7 +36,8 @@ describe('ข้อความแจ้งเปิด Job', () => {
 
   it('ไม่มีเลข V ใช้รหัสงานอย่างเดียว และจัดรูปรหัสที่พิมพ์เอง', () => {
     expect(projectCodeFromNotice(parseJobNotice('B6912-01 งานโครงหลังคา'))).toBe('B6912-01')
-    expect(normalizeProjectCode(' a6911-07 ( v109 ) ')).toBe('A6911-07(V109)')
+    expect(normalizeProjectCode(' a6911-07 ( v109 ) ')).toBe('A6911-07 (V109)')
+    expect(normalizeProjectCode('A6910-04(V099)')).toBe('A6910-04 (V099)')
   })
 
   it('ตัดอีโมจิ คำนำหน้า และคำลงท้าย', () => {
