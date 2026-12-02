@@ -75,13 +75,24 @@ export default function WorklogApprovePage() {
   }
 
   async function approveAll(empId: string) {
-    if (!session?.user?.approverId) {
+    if (!session?.user?.approverId && !session?.user?.isAdmin) {
       setError('เฉพาะผู้อนุมัติเท่านั้น')
       return
     }
     setBusyEmp(empId)
     setError('')
     try {
+      // HR/Admin อนุมัติแทนหัวหน้า (บันทึกชื่อผู้อนุมัติ + ประวัติ)
+      if (session?.user?.isAdmin) {
+        const ids = logs.filter(l => l.employee_id === empId && l.approval_status !== 'approved').map(l => l.id)
+        const res = await fetch('/api/admin/decide', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'worklog', ids, action: 'approved' }),
+        })
+        if (!res.ok) throw new Error((await res.json()).error)
+        setLogs(rows => rows.map(r => (r.employee_id === empId ? { ...r, approval_status: 'approved' } : r)))
+        return
+      }
       const { start, end } = monthRange(month)
       const { error: e } = await supabase
         .from('work_logs')

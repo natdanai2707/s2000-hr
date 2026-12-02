@@ -6,7 +6,7 @@ export async function POST(request: NextRequest) {
   try {
     // ต้องเป็นผู้อนุมัติที่ล็อกอินอยู่
     const session = await auth()
-    if (!session?.user?.approverId) {
+    if (!session?.user?.approverId && !session?.user?.isAdmin) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
