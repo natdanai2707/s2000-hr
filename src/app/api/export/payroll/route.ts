@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       : (monthlySalary / 30) * (absentDays + unpaidLeaveDays)
 
     const grossPay = basePay + otPay + totalAllowance + totalWater
-    const sso = Math.min(grossPay * 0.03, 750)
+    const sso = Math.min(grossPay * 0.05, 875)
     const netPay = grossPay - sso - lateDeduct - absentDeduct
 
     return {
@@ -152,7 +152,7 @@ export async function GET(request: NextRequest) {
     'ค่าแรงพื้นฐาน',
     'OT (ชม.)', 'ตัวคูณ OT', 'OT ชม.(คูณแล้ว)', 'ค่า OT',
     'เบี้ยเลี้ยง', 'ค่าน้ำ',
-    'รวมเงินได้', 'ปกส.3%', 'หักมาสาย/ขาด', 'หักอื่นๆ', 'เงินสุทธิ'
+    'รวมเงินได้', 'ปกส.5%', 'หักมาสาย/ขาด', 'หักอื่นๆ', 'เงินสุทธิ'
   ]
 
   // Title row
@@ -167,7 +167,7 @@ export async function GET(request: NextRequest) {
   // Note row
   ws1.mergeCells('A2:R2')
   const noteCell = ws1.getCell('A2')
-  noteCell.value = '* สีเหลือง = HR แก้ไขได้  |  OT default = 1.5x (วันปกติ), 3.0x (วันหยุด)  |  ปกส. = 3% สูงสุด 750 บาท  (พ.ร.บ.คุ้มครองแรงงาน มาตรา 61)'
+  noteCell.value = '* สีเหลือง = HR แก้ไขได้  |  OT default = 1.5x (วันปกติ), 3.0x (วันหยุด)  |  ปกส. = 5% สูงสุด 875 บาท  (พ.ร.บ.คุ้มครองแรงงาน มาตรา 61)'
   noteCell.font = { name: 'Arial', italic: true, size: 9, color: { argb: 'FF595959' } }
   noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${INPUT_BG}` } }
   ws1.getRow(2).height = 16
@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
 
     row.getCell(14).value = { formula: `G${r}+K${r}+L${r}+M${r}` }
     row.getCell(14).numFmt = '#,##0.00'
-    row.getCell(15).value = { formula: `MIN(N${r}*0.03,750)` }
+    row.getCell(15).value = { formula: `MIN(N${r}*0.05,875)` }
     row.getCell(15).numFmt = '#,##0.00'
     setYellow(row.getCell(16), Math.round((s.lateDeduct + s.absentDeduct) * 100) / 100)
     setYellow(row.getCell(17), 0)
