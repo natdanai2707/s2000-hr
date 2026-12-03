@@ -10,8 +10,7 @@ const supabase = createClient(
 )
 
 // ตรวจรหัสผ่านผู้จัดการจาก env (เก็บเป็น hash รูปแบบ salt:key ด้วย scrypt)
-function verifyManagerPassword(password: string): boolean {
-  const stored = process.env.MANAGER_PASSWORD_HASH
+function verifyPassword(password: string, stored: string | undefined): boolean {
   if (!stored || !stored.includes(':')) return false
   try {
     const [salt, keyHex] = stored.split(':')
@@ -38,17 +37,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        const email = (credentials?.email as string || '').trim().toLowerCase()
+        const login = (credentials?.email as string || '').trim().toLowerCase()
         const password = (credentials?.password as string) || ''
-        const managerEmail = (process.env.MANAGER_EMAIL || '').trim().toLowerCase()
-        if (!email || !password || !managerEmail) return null
-        if (email !== managerEmail) return null
-        if (!verifyManagerPassword(password)) return null
-        return {
-          id: `manager:${managerEmail}`,
-          email: managerEmail,
-          name: process.env.MANAGER_NAME || 'ผู้จัดการ',
+        if (!login || !password) return null
+
+        // บัญชีที่เข้าหน้าจัดการระบบได้ (รหัสผ่านเก็บเป็น scrypt hash ใน env เท่านั้น)
+        const accounts = [
+          { login: process.env.MANAGER_EMAIL, hash: process.env.MANAGER_PASSWORD_HASH, name: process.env.MANAGER_NAME || 'ผู้จัดการ' },
+          { login: process.env.HR_USERNAME, hash: process.env.HR_PASSWORD_HASH, name: process.env.HR_NAME || 'HR' },
+        ]
+        for (const acc of accounts) {
+          const accLogin = (acc.login || '').trim().toLowerCase()
+          if (accLogin && login === accLogin && verifyPassword(password, acc.hash)) {
+            return { id: `manager:${accLogin}`, email: accLogin, name: acc.name }
+          }
         }
+        return null
       },
     }),
   ],
