@@ -4,7 +4,7 @@ import { SVGProps } from 'react'
 export type IconName =
   | 'home' | 'calendar' | 'mapPin' | 'clock' | 'fileText' | 'clipboard'
   | 'briefcase' | 'receipt' | 'users' | 'checkCircle' | 'logout'
-  | 'chevronLeft' | 'chevronRight' | 'bell' | 'plus' | 'settings'
+  | 'chevronLeft' | 'chevronRight' | 'bell' | 'plus' | 'settings' | 'link' | 'download'
 
 const paths: Record<IconName, React.ReactNode> = {
   home: <><path d="M3 9.5 12 3l9 6.5" /><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10" /></>,
@@ -22,6 +22,8 @@ const paths: Record<IconName, React.ReactNode> = {
   chevronRight: <path d="m10 7 5 5-5 5" />,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 14 18 8Z" /><path d="M13.5 19a2 2 0 0 1-3 0" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
+  link: <><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" /></>,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 0 1-4 0v-.1A1.6 1.6 0 0 0 6.6 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 13.6H3a2 2 0 0 1 0-4h.1A1.6 1.6 0 0 0 4.6 7L4.5 7a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9.4A1.6 1.6 0 0 0 10.4 3V3a2 2 0 0 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9.4a1.6 1.6 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z" /></>,
 }
 

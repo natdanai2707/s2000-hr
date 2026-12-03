@@ -61,6 +61,17 @@ body {
   justify-content: center;
 }
 
+/* หน้าจัดการระบบบนคอมพิวเตอร์: ขยายเนื้อหาให้กว้างเต็มพื้นที่ข้าง sidebar */
+@media (min-width: 1024px) {
+  .admin-shell main .max-w-lg,
+  .admin-shell main .max-w-2xl {
+    max-width: 72rem;
+  }
+  .admin-shell main {
+    padding-bottom: 2rem;
+  }
+}
+
 /* input/select/textarea ทั้งแอป ขนาด font 16px กัน iOS zoom, สูงพอแตะ */
 input,
 select,

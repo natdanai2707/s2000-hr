@@ -3,6 +3,8 @@
 import { useEffect } from 'react'
 import { useSession, signOut } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
+import { Icon } from '@/components/icons'
+import { ADMIN_MENU_GROUPS } from './menu'
 
 export default function AdminPage() {
   const { data: session, status } = useSession()
@@ -24,21 +26,6 @@ export default function AdminPage() {
     )
   }
 
-  const menus = [
-    { icon: '✅', label: 'อนุมัติทั้งหมด', sub: 'บันทึกงาน / ลา / OT ของทุกคน (แทนหัวหน้า)', href: '/admin/approvals' },
-    { icon: '💰', label: 'รอบเงินเดือน & ไฟล์ธนาคาร', sub: 'คำนวณ · รายการปรับปรุง · ปิดรอบ · Payroll S2000', href: '/admin/payroll' },
-    { icon: '📝', label: 'บันทึกลาแทนพนักงาน', sub: 'ลา / ขาด / สาย ที่พนักงานไม่ได้ยื่น', href: '/admin/leave-entry' },
-    { icon: '💾', label: 'สำรองข้อมูลทั้งหมด', sub: 'ดาวน์โหลดไฟล์ Excel เก็บไว้เอง', href: '/api/admin/backup' },
-    { icon: '📊', label: 'ออก Payroll แบบเดิม (Excel)', sub: 'รายงานสรุป 4 ชีต (แบบเก่า)', href: '/admin/export' },
-    { icon: '📄', label: 'ใบปฏิบัติงาน (Excel)', sub: 'รายวัน แยกรายคน', href: '/admin/export-worklog' },
-    { icon: '🏗️', label: 'ต้นทุนแรงงานต่องาน', sub: 'รายงานต้นทุนต่อโปรเจกต์', href: '/admin/project-cost' },
-    { icon: '👤', label: 'จัดการพนักงาน & เรท', sub: 'เพิ่ม/แก้พนักงาน ค่าแรง โควต้า', href: '/admin/staff' },
-    { icon: '👥', label: 'สรุปทีมวันนี้', sub: 'ใครลา/อยู่ไซต์ไหน', href: '/team' },
-    { icon: '🔗', label: 'ผูก Line ID', sub: 'ตั้งค่าแจ้งเตือน LINE พนักงาน/หัวหน้า', href: '/admin/employees' },
-    { icon: '📅', label: 'วันหยุดบริษัท', sub: 'เพิ่ม/แก้วันหยุดประจำปี (OT วันหยุด 3 เท่า)', href: '/admin/holidays' },
-    { icon: '📍', label: 'จัดการไซต์งาน', sub: 'พิกัด GPS geofencing', href: '/admin/sites' },
-    { icon: '🔒', label: 'รอบ Payroll', sub: 'เปิด/ปิดรอบจ่ายเงิน', href: '/admin/payroll-periods' },
-  ]
 
   const isManager = session?.user?.isManager
 
@@ -59,20 +46,29 @@ export default function AdminPage() {
         )}
       </div>
 
-      <div className="max-w-lg mx-auto px-4 py-6 space-y-3">
-        {menus.map(m => (
-          <button
-            key={m.href}
-            onClick={() => (m.href.startsWith('/api/') ? (window.location.href = m.href) : router.push(m.href))}
-            className="w-full bg-white rounded-2xl p-4 border border-gray-100 flex items-center gap-4 text-left hover:bg-gray-50 transition min-h-16"
-          >
-            <span className="text-2xl">{m.icon}</span>
-            <div className="flex-1">
-              <p className="font-medium text-gray-800 text-sm">{m.label}</p>
-              <p className="text-xs text-gray-400 mt-0.5">{m.sub}</p>
+      <div className="max-w-lg mx-auto px-4 py-6 space-y-6">
+        {ADMIN_MENU_GROUPS.map(g => (
+          <section key={g.title} aria-label={g.title}>
+            <h2 className="px-1 mb-2 text-xs font-semibold text-gray-500">{g.title}</h2>
+            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+              {g.items.map(m => (
+                <button
+                  key={m.href}
+                  onClick={() => (m.href.startsWith('/api/') ? (window.location.href = m.href) : router.push(m.href))}
+                  className="w-full bg-white rounded-2xl p-4 border border-gray-100 flex items-center gap-4 text-left hover:border-brand-200 hover:bg-brand-50/40 transition min-h-16"
+                >
+                  <span className="w-11 h-11 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center shrink-0">
+                    <Icon name={m.icon} width={22} height={22} />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-gray-800 text-sm">{m.label}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{m.sub}</p>
+                  </div>
+                  <Icon name="chevronRight" width={18} height={18} className="text-gray-300 shrink-0" />
+                </button>
+              ))}
             </div>
-            <span className="text-gray-300">›</span>
-          </button>
+          </section>
         ))}
       </div>
     </div>

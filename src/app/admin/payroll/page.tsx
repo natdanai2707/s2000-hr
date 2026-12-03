@@ -72,7 +72,7 @@ export default function PayrollRunsPage() {
       <PageHeader title="รอบเงินเดือน" subtitle="คำนวณ · ตรวจ · ปิดรอบ · ออกไฟล์ธนาคาร" onBack={() => router.push('/admin')}
         right={<button onClick={() => router.push('/admin/payroll/settings')} className="min-h-11 px-3 text-sm text-gray-500">ตั้งค่า</button>} />
 
-      <div className="max-w-lg mx-auto px-4 py-4 space-y-4">
+      <div className="max-w-lg mx-auto px-4 py-4 space-y-4 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:gap-6 lg:items-start">
         <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3">
           <p className="font-semibold text-gray-800 text-sm">สร้างรอบใหม่</p>
           <div className="flex gap-2">
