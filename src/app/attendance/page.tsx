@@ -27,7 +27,13 @@ interface AttendanceLog {
   is_manual?: boolean
   is_outside_geofence?: boolean
   manual_location?: string | null
+  gps_missing?: boolean
+  gps_missing_reason?: string | null
+  check_out_gps_missing?: boolean
+  check_out_gps_reason?: string | null
 }
+
+const NO_GPS_REASONS = ['GPS ไม่จับ / สัญญาณอ่อน', 'มือถือมีปัญหา', 'อุบัติเหตุ / เหตุฉุกเฉิน', 'ทำงานนอกไซต์ที่กำหนด', 'อื่นๆ']
 
 function calcDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000
@@ -76,6 +82,15 @@ export default function AttendancePage() {
   const [manualForm, setManualForm] = useState({ date: '', inTime: '', outTime: '', location: '', note: '' })
   const [manualError, setManualError] = useState('')
   const [manualDone, setManualDone] = useState('')
+  // เช็คอิน/เอาท์โดยไม่ใช้ GPS — ต้องมีรูป + เหตุผล
+  const [noGps, setNoGps] = useState<null | 'in' | 'out'>(null)
+  const [ngReason, setNgReason] = useState('')
+  const [ngDetail, setNgDetail] = useState('')
+  const [ngSite, setNgSite] = useState('')
+  const [ngLocation, setNgLocation] = useState('')
+  const [ngPhoto, setNgPhoto] = useState<File | null>(null)
+  const [ngPreview, setNgPreview] = useState('')
+  const [ngError, setNgError] = useState('')
   // นาฬิกาใหญ่บนแถบเขียว (อัปเดตทุก 15 วินาที)
   const nowHM = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })
   const [clock, setClock] = useState(nowHM)
@@ -254,6 +269,78 @@ export default function AttendancePage() {
     }
   }
 
+  function openNoGps(mode: 'in' | 'out') {
+    setNoGps(mode); setNgReason(''); setNgDetail(''); setNgError(''); setNgLocation('')
+    setNgSite(mode === 'in' ? selectedSite || '' : '')
+    setNgPhoto(null); if (ngPreview) URL.revokeObjectURL(ngPreview); setNgPreview('')
+  }
+
+  async function submitNoGps() {
+    if (!session?.user?.employeeId || !noGps) return
+    setNgError('')
+    if (!ngReason) return setNgError('กรุณาเลือกเหตุผลที่ GPS ไม่ทำงาน')
+    if (ngReason === 'อื่นๆ' && !ngDetail.trim()) return setNgError('กรุณาระบุรายละเอียดเหตุผล')
+    if (!ngPhoto) return setNgError('กรุณาถ่ายรูปยืนยัน')
+    if (noGps === 'in' && !ngSite && !ngLocation.trim()) return setNgError('กรุณาเลือกไซต์งาน หรือพิมพ์สถานที่')
+    const reason = [ngReason, ngDetail.trim()].filter(Boolean).join(' · ')
+
+    setProcessing(true)
+    try {
+      // รูปเป็นหลักฐานแทน GPS — อัปโหลดไม่สำเร็จต้องหยุด
+      const photoUrl = await uploadSelfie(ngPhoto, session.user.employeeId)
+      if (!photoUrl) throw new Error('อัปโหลดรูปไม่สำเร็จ กรุณาลองใหม่')
+
+      const siteName = sites.find(x => x.id === ngSite)?.name
+      if (noGps === 'in') {
+        const { error } = await supabase.from('attendance_logs').insert({
+          employee_id: session.user.employeeId,
+          site_location_id: ngSite || null,
+          check_in: new Date().toISOString(),
+          note: note || null,
+          selfie_url: photoUrl,
+          manual_location: ngSite ? null : ngLocation.trim(),
+          gps_missing: true,
+          gps_missing_reason: reason,
+        })
+        if (error) throw error
+      } else {
+        if (!activeLog) return
+        const { error } = await supabase.from('attendance_logs').update({
+          check_out: new Date().toISOString(),
+          check_out_gps_missing: true,
+          check_out_gps_reason: reason,
+          check_out_selfie_url: photoUrl,
+        }).eq('id', activeLog.id)
+        if (error) throw error
+      }
+
+      // แจ้ง HR ทาง LINE ให้ตรวจสอบ
+      fetch('/api/notify/manual-attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'no_gps',
+          action: noGps === 'in' ? 'เช็คอิน' : 'เช็คเอาท์',
+          name: session.user.employeeName || 'พนักงาน',
+          date: today,
+          inTime: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }),
+          location: noGps === 'in' ? (siteName || ngLocation.trim()) : (activeLog?.site_location?.name || activeLog?.manual_location || '-'),
+          reason,
+          photoUrl,
+        }),
+      }).catch(() => {})
+
+      setNoGps(null)
+      setNote('')
+      await fetchData()
+    } catch (e) {
+      console.error('no-gps attendance error:', e)
+      setNgError(e instanceof Error && e.message.includes('อัปโหลด') ? e.message : 'บันทึกไม่สำเร็จ — ถ้าเพิ่งอัปเดตระบบ ให้แจ้ง HR รัน SQL 0008')
+    } finally {
+      setProcessing(false)
+    }
+  }
+
   // บันทึกเวลาย้อนหลัง กรอกสถานที่เอง — flag ว่าเป็นการทำนอกพื้นที่ + แจ้งแอดมิน
   async function handleManualEntry() {
     if (!session?.user?.employeeId) return
@@ -379,7 +466,9 @@ export default function AttendancePage() {
               <span className="text-xl font-extrabold">{processing ? 'กำลังบันทึก' : 'เช็คเอาท์'}</span>
               <span className="text-xs text-orange-100">แตะเพื่อบันทึกเวลาออก</span>
             </button>
-            <div className="h-4" />
+            <button onClick={() => openNoGps('out')} className="mt-8 min-h-11 px-3 text-sm text-gray-600 underline">
+              GPS ไม่ทำงาน? เช็คเอาท์ด้วยรูปถ่ายแทน
+            </button>
           </div>
         )}
 
@@ -468,6 +557,9 @@ export default function AttendancePage() {
                 </span>
               </button>
             </div>
+            <button onClick={() => openNoGps('in')} className="w-full min-h-11 text-sm text-gray-600 underline">
+              GPS ไม่ทำงาน / เกิดเหตุฉุกเฉิน? เช็คอินด้วยรูปถ่ายแทน
+            </button>
           </div>
         )}
 
@@ -574,6 +666,11 @@ export default function AttendancePage() {
                       <p className="text-sm font-medium text-gray-800">
                         ครั้งที่ {todayLogs.length - idx} · {log.site_location?.name || log.manual_location || 'ไม่ระบุสถานที่'}
                       </p>
+                      {(log.gps_missing || log.check_out_gps_missing) && (
+                        <span className="inline-block text-[11px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full mt-0.5 mr-1">
+                          ไม่ใช้ GPS{log.gps_missing && log.check_out_gps_missing ? ' (เข้า+ออก)' : log.gps_missing ? ' (ตอนเข้า)' : ' (ตอนออก)'} · {log.gps_missing_reason || log.check_out_gps_reason}
+                        </span>
+                      )}
                       {(log.is_manual || log.is_outside_geofence) && (
                         <span className="inline-block text-[11px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full mt-0.5">
                           ⚠️ บันทึกย้อนหลัง · นอกพื้นที่
@@ -607,6 +704,79 @@ export default function AttendancePage() {
           </div>
         )}
       </div>
+
+      {noGps && (
+        <div className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="บันทึกเวลาโดยไม่ใช้ GPS">
+          <div className="bg-white w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-bold text-gray-900">{noGps === 'in' ? 'เช็คอิน' : 'เช็คเอาท์'}โดยไม่ใช้ GPS</p>
+                <p className="text-xs text-gray-500 mt-0.5">ต้องถ่ายรูปยืนยันและใส่เหตุผล ระบบจะแจ้ง HR ให้ตรวจสอบ</p>
+              </div>
+              <button onClick={() => setNoGps(null)} className="min-h-11 px-2 text-sm text-gray-500">ปิด</button>
+            </div>
+
+            <fieldset>
+              <legend className="text-sm font-semibold text-gray-800 mb-2">เหตุผลที่ GPS ไม่ทำงาน *</legend>
+              <div className="flex flex-wrap gap-2">
+                {NO_GPS_REASONS.map(r => (
+                  <button key={r} type="button" aria-pressed={ngReason === r} onClick={() => setNgReason(r)}
+                    className={`min-h-10 px-3 rounded-full text-sm border ${ngReason === r ? 'border-brand-600 bg-brand-50 text-brand-700 font-semibold' : 'border-gray-200 text-gray-700'}`}>{r}</button>
+                ))}
+              </div>
+              <input value={ngDetail} onChange={e => setNgDetail(e.target.value)}
+                placeholder={ngReason === 'อื่นๆ' ? 'ระบุเหตุผล (จำเป็น)' : 'รายละเอียดเพิ่มเติม (ถ้ามี)'}
+                className="w-full mt-2 border border-gray-300 rounded-xl px-3 min-h-11 text-sm text-gray-800" aria-label="รายละเอียดเหตุผล" />
+            </fieldset>
+
+            {noGps === 'in' && (
+              <div className="space-y-2">
+                <label className="block text-sm font-semibold text-gray-800">ไซต์งาน
+                  <select value={ngSite} onChange={e => setNgSite(e.target.value)} className="w-full mt-1 border border-gray-300 rounded-xl px-3 min-h-11 text-sm text-gray-800 bg-white">
+                    <option value="">— ไม่อยู่ในไซต์ที่กำหนด —</option>
+                    {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+                  </select>
+                </label>
+                {!ngSite && (
+                  <input value={ngLocation} onChange={e => setNgLocation(e.target.value)} placeholder="พิมพ์สถานที่ เช่น โรงพยาบาลหาดใหญ่"
+                    className="w-full border border-gray-300 rounded-xl px-3 min-h-11 text-sm text-gray-800" aria-label="สถานที่" />
+                )}
+              </div>
+            )}
+
+            <div>
+              <p className="text-sm font-semibold text-gray-800 mb-1">รูปถ่ายยืนยัน *</p>
+              {ngPreview ? (
+                <div className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={ngPreview} alt="รูปยืนยัน" className="w-full h-48 object-cover rounded-xl border border-gray-200" />
+                  <label className="absolute bottom-2 right-2 bg-white/90 text-gray-700 text-xs px-3 rounded-lg border border-gray-200 cursor-pointer min-h-11 inline-flex items-center">
+                    ถ่ายใหม่
+                    <input type="file" accept="image/*" capture="user" className="hidden" onChange={e => {
+                      const f = e.target.files?.[0]; if (!f) return
+                      if (ngPreview) URL.revokeObjectURL(ngPreview); setNgPhoto(f); setNgPreview(URL.createObjectURL(f))
+                    }} />
+                  </label>
+                </div>
+              ) : (
+                <label className="w-full border-2 border-dashed border-gray-300 rounded-xl py-6 flex flex-col items-center justify-center text-gray-500 cursor-pointer min-h-24 text-sm">
+                  แตะเพื่อถ่ายรูป (เห็นหน้า + สถานที่)
+                  <input type="file" accept="image/*" capture="user" className="hidden" onChange={e => {
+                    const f = e.target.files?.[0]; if (!f) return
+                    setNgPhoto(f); setNgPreview(URL.createObjectURL(f))
+                  }} />
+                </label>
+              )}
+            </div>
+
+            {ngError && <p className="text-sm text-red-600">{ngError}</p>}
+            <button onClick={submitNoGps} disabled={processing}
+              className={`w-full min-h-12 rounded-2xl text-white font-semibold disabled:opacity-50 ${noGps === 'in' ? 'bg-brand-600' : 'bg-orange-500'}`}>
+              {processing ? 'กำลังบันทึก...' : noGps === 'in' ? 'ยืนยันเช็คอิน' : 'ยืนยันเช็คเอาท์'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <BottomNav />
     </div>

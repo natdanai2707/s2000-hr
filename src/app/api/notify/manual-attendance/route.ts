@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { name, date, location, inTime, outTime } = await request.json()
+    const { name, date, location, inTime, outTime, kind, action, reason, photoUrl } = await request.json()
 
     const token = process.env.LINE_MESSAGING_TOKEN
     const adminUserId = process.env.LINE_ADMIN_USER_ID
@@ -18,7 +18,9 @@ export async function POST(request: NextRequest) {
     }
 
     const timeText = outTime ? `${inTime} - ${outTime}` : `${inTime} (ยังไม่เช็คเอาท์)`
-    const text = `⚠️ บันทึกเวลาย้อนหลัง (นอกพื้นที่)\n\n👤 ${name || 'พนักงาน'}\n📅 ${date}\n🕐 ${timeText}\n📍 ${location}\n\nเป็นการกรอกเองภายหลัง ไม่ได้เช็คอินในพื้นที่ที่กำหนด กรุณาตรวจสอบ`
+    const text = kind === 'no_gps'
+      ? `📵 ${action || 'เช็คอิน'}โดยไม่ใช้ GPS\n\n👤 ${name || 'พนักงาน'}\n📅 ${date} ${inTime}\n📍 ${location || '-'}\n💬 เหตุผล: ${reason || '-'}${photoUrl ? `\n📷 ${photoUrl}` : ''}\n\nกรุณาตรวจสอบรูปยืนยัน`
+      : `⚠️ บันทึกเวลาย้อนหลัง (นอกพื้นที่)\n\n👤 ${name || 'พนักงาน'}\n📅 ${date}\n🕐 ${timeText}\n📍 ${location}\n\nเป็นการกรอกเองภายหลัง ไม่ได้เช็คอินในพื้นที่ที่กำหนด กรุณาตรวจสอบ`
 
     const res = await fetch('https://api.line.me/v2/bot/message/push', {
       method: 'POST',

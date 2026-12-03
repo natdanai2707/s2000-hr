@@ -19,6 +19,10 @@ interface AttToday {
   check_out: string | null
   employee: { name: string; position: string } | null
   site_location: { name: string } | null
+  gps_missing?: boolean
+  gps_missing_reason?: string | null
+  selfie_url?: string | null
+  manual_location?: string | null
 }
 
 export default function TeamPage() {
@@ -73,7 +77,7 @@ export default function TeamPage() {
 
       let attQuery = supabase
         .from('attendance_logs')
-        .select('id, check_in, check_out, employee:employees(name, position), site_location:site_locations(name)')
+        .select('*, employee:employees(name, position), site_location:site_locations(name)')
         .gte('check_in', startOfDay)
         .lte('check_in', endOfDay)
         .order('check_in', { ascending: false })
@@ -164,8 +168,14 @@ export default function TeamPage() {
                             <div>
                               <p className="text-sm text-gray-800">{a.employee?.name}</p>
                               <p className="text-xs text-gray-400">{a.employee?.position}</p>
+                              {a.gps_missing && (
+                                <p className="text-[11px] text-amber-700 mt-0.5">
+                                  ไม่ใช้ GPS · {a.gps_missing_reason}{a.manual_location ? ` · ${a.manual_location}` : ''}
+                                  {a.selfie_url && <a href={a.selfie_url} target="_blank" rel="noreferrer" className="underline ml-1">ดูรูป</a>}
+                                </p>
+                              )}
                             </div>
-                            <span className="text-xs text-green-600">เข้า {formatThaiTime(a.check_in)}</span>
+                            <span className="text-xs text-green-600 shrink-0">เข้า {formatThaiTime(a.check_in)}</span>
                           </div>
                         ))}
                       </div>
