@@ -38,7 +38,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       },
       async authorize(credentials) {
         const login = (credentials?.email as string || '').trim().toLowerCase()
-        const password = (credentials?.password as string) || ''
+        const password = ((credentials?.password as string) || '').trim() // ตัดเว้นวรรคหัวท้ายที่ติดมาจากการ copy วาง
         if (!login || !password) return null
 
         // บัญชีที่เข้าหน้าจัดการระบบได้ (รหัสผ่านเก็บเป็น scrypt hash ใน env เท่านั้น)
