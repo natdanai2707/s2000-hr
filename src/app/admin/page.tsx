@@ -5,6 +5,7 @@ import { useSession, signOut } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/icons'
 import { ADMIN_MENU_GROUPS } from './menu'
+import AdminOverview from './AdminOverview'
 
 export default function AdminPage() {
   const { data: session, status } = useSession()
@@ -31,6 +32,13 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* คอมพิวเตอร์: เมนูอยู่ที่ sidebar แล้ว หน้านี้เป็นภาพรวมงาน */}
+      <div className="hidden lg:block">
+        <AdminOverview name={session?.user?.employeeName || session?.user?.name || ''} />
+      </div>
+
+      {/* มือถือ: หน้ารวมเมนู */}
+      <div className="lg:hidden">
       <div className="bg-brand-700 text-white px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sticky top-0 z-20 flex items-center gap-3">
         {isManager ? (
           <div className="w-11 h-11 rounded-xl bg-white/15 text-white flex items-center justify-center font-bold -ml-1">S2</div>
@@ -71,6 +79,7 @@ export default function AdminPage() {
           </section>
         ))}
       </div>
+    </div>
     </div>
   )
 }
