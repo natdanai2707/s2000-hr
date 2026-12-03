@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { todayISO, formatThaiTime } from '@/lib/date'
 import { BottomNav } from '@/components/ui'
+import { Icon } from '@/components/icons'
 
 interface SiteLocation {
   id: string
@@ -75,6 +76,13 @@ export default function AttendancePage() {
   const [manualForm, setManualForm] = useState({ date: '', inTime: '', outTime: '', location: '', note: '' })
   const [manualError, setManualError] = useState('')
   const [manualDone, setManualDone] = useState('')
+  // นาฬิกาใหญ่บนแถบเขียว (อัปเดตทุก 15 วินาที)
+  const nowHM = () => new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })
+  const [clock, setClock] = useState(nowHM)
+  useEffect(() => {
+    const t = setInterval(() => setClock(nowHM()), 15000)
+    return () => clearInterval(t)
+  }, [])
 
   const today = todayISO()
 
@@ -310,36 +318,42 @@ export default function AttendancePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-app-bg)]">
         <p className="text-gray-400">กำลังโหลด...</p>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b px-4 py-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className="text-gray-400">←</button>
-        <div>
-          <h1 className="font-semibold text-gray-800">เช็คอิน/เช็คเอาท์</h1>
-          <p className="text-xs text-gray-400">
-            {new Date().toLocaleDateString('th-TH', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </p>
+    <div className="min-h-screen bg-[var(--color-app-bg)]">
+      {/* แถบเขียว + นาฬิกา (design B) */}
+      <div className="bg-brand-700 text-white px-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-16">
+        <div className="max-w-lg mx-auto">
+          <div className="flex items-center gap-1">
+            <button onClick={() => router.push('/dashboard')} aria-label="ย้อนกลับ" className="tap-target rounded-xl text-white/90 hover:bg-white/10">
+              <Icon name="chevronLeft" width={24} height={24} strokeWidth={2.2} />
+            </button>
+            <h1 className="font-bold text-[17px]">เช็คอิน / เอาท์</h1>
+          </div>
+          <div className="text-center mt-1">
+            <p className="text-5xl font-extrabold tabular-nums tracking-tight">{clock}</p>
+            <p className="text-sm text-emerald-100 mt-1">
+              {new Date().toLocaleDateString('th-TH', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Bangkok' })}
+            </p>
+          </div>
         </div>
       </div>
 
-      <div className="max-w-lg mx-auto px-4 py-6 pb-24 space-y-4">
+      <div className="max-w-lg mx-auto px-4 -mt-10 pb-28 space-y-4">
 
         {/* GPS Status */}
-        <div className={`rounded-xl p-3 flex items-center gap-2 text-sm ${myPosition ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'}`}>
-          <span>{myPosition ? '📍' : '⚠️'}</span>
-          <span className="flex-1">
-            {myPosition
-              ? `GPS พร้อม · ${myPosition.lat.toFixed(5)}, ${myPosition.lng.toFixed(5)}`
-              : locationError || 'กำลังดึง GPS...'}
+        <div className="bg-white rounded-2xl px-4 py-3 flex items-center gap-2 text-sm shadow-[0_10px_26px_rgba(4,120,87,.16),0_2px_6px_rgba(15,23,42,.06)]">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${myPosition ? 'bg-emerald-500' : 'bg-red-500'}`} />
+          <span className={`flex-1 font-medium ${myPosition ? 'text-emerald-700' : 'text-red-600'}`}>
+            {myPosition ? 'GPS พร้อมใช้งาน' : locationError || 'กำลังดึง GPS...'}
           </span>
           {!myPosition && (
-            <button onClick={getLocation} className="underline text-xs shrink-0">ลองใหม่</button>
+            <button onClick={getLocation} className="underline text-xs shrink-0 min-h-11 px-2 text-red-600">ลองใหม่</button>
           )}
         </div>
 
@@ -351,25 +365,28 @@ export default function AttendancePage() {
 
         {/* Active log - รออยู่ระหว่างเช็คอิน */}
         {activeLog && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-            <p className="text-sm font-semibold text-blue-800 mb-2">กำลังทำงานอยู่</p>
-            <p className="text-sm text-gray-700">📍 {activeLog.site_location?.name || activeLog.manual_location || 'ไม่ระบุสถานที่'}</p>
-            <p className="text-sm text-green-600 font-semibold mt-1">เช็คอิน {formatTime(activeLog.check_in)}</p>
+          <div className="bg-white rounded-3xl p-5 shadow-sm text-center">
+            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">กำลังทำงาน</span>
+            <p className="text-sm text-gray-700 mt-3">{activeLog.site_location?.name || activeLog.manual_location || 'ไม่ระบุสถานที่'}</p>
+            <p className="text-sm text-gray-500">เช็คอิน <b className="text-gray-900 tabular-nums">{formatTime(activeLog.check_in)}</b></p>
             {activeLog.note && <p className="text-xs text-gray-400 mt-1">{activeLog.note}</p>}
             <button
               onClick={handleCheckOut}
               disabled={processing || !myPosition}
-              className="w-full mt-3 bg-orange-500 text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+              className="mx-auto mt-5 w-44 h-44 rounded-full bg-orange-500 text-white flex flex-col items-center justify-center gap-1 disabled:opacity-50 shadow-[0_0_0_12px_#ffedd5,0_0_0_24px_#fff7ed,0_14px_30px_rgba(249,115,22,.35)] active:scale-[0.98]"
             >
-              {processing ? 'กำลังบันทึก...' : '🔴 เช็คเอาท์'}
+              <Icon name="logout" width={36} height={36} strokeWidth={2} />
+              <span className="text-xl font-extrabold">{processing ? 'กำลังบันทึก' : 'เช็คเอาท์'}</span>
+              <span className="text-xs text-orange-100">แตะเพื่อบันทึกเวลาออก</span>
             </button>
+            <div className="h-4" />
           </div>
         )}
 
         {/* ฟอร์มเช็คอินใหม่ (แสดงเสมอถ้าไม่มี active log) */}
         {!activeLog && (
-          <div className="bg-white rounded-xl p-4 border border-gray-100 space-y-3">
-            <p className="font-medium text-gray-800 text-sm">เช็คอินไซต์งาน</p>
+          <div className="bg-white rounded-3xl p-4 shadow-sm space-y-3">
+            <p className="font-semibold text-gray-800 text-sm">เลือกไซต์งาน</p>
 
             <div className="space-y-2">
               {sites.map(site => {
@@ -382,7 +399,7 @@ export default function AttendancePage() {
                     key={site.id}
                     onClick={() => setSelectedSite(site.id)}
                     className={`w-full text-left p-3 rounded-xl border transition ${
-                      selectedSite === site.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white'
+                      selectedSite === site.id ? 'border-brand-600 bg-brand-50' : 'border-gray-200 bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -396,7 +413,7 @@ export default function AttendancePage() {
                             {formatDistance(dist)}
                           </p>
                           <p className={`text-xs ${inRange ? 'text-green-500' : 'text-red-400'}`}>
-                            {inRange ? '✅ อยู่ในรัศมี' : '❌ นอกรัศมี'}
+                            {inRange ? 'อยู่ในรัศมี' : 'นอกรัศมี'}
                           </p>
                         </div>
                       )}
@@ -420,7 +437,7 @@ export default function AttendancePage() {
                 </div>
               ) : (
                 <label className="w-full border-2 border-dashed border-gray-300 rounded-xl py-6 flex flex-col items-center justify-center text-gray-400 cursor-pointer min-h-24">
-                  <span className="text-3xl">📷</span>
+                  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5A2 2 0 0 1 5 6.5h1.6l1-1.7a1 1 0 0 1 .9-.5h5a1 1 0 0 1 .9.5l1 1.7H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.4"/></svg>
                   <span className="text-sm mt-1">แตะเพื่อถ่ายรูป</span>
                   <input type="file" accept="image/*" capture="user" onChange={onSelfieChange} className="hidden" />
                 </label>
@@ -435,17 +452,22 @@ export default function AttendancePage() {
               placeholder="หมายเหตุ (ถ้ามี)"
             />
 
-            <button
-              onClick={handleCheckIn}
-              disabled={processing || !selectedSite || !myPosition || !isInRange}
-              className="w-full bg-green-600 text-white rounded-xl py-3 font-semibold disabled:opacity-50"
-            >
-              {processing ? 'กำลังบันทึก...'
-                : !myPosition ? 'รอ GPS...'
-                : !selectedSite ? 'เลือกไซต์งานก่อน'
-                : !isInRange ? '❌ อยู่นอกรัศมี เช็คอินไม่ได้'
-                : '🟢 เช็คอิน'}
-            </button>
+            <div className="flex justify-center pt-4 pb-6">
+              <button
+                onClick={handleCheckIn}
+                disabled={processing || !selectedSite || !myPosition || !isInRange}
+                className="w-44 h-44 rounded-full bg-brand-600 text-white flex flex-col items-center justify-center gap-1 disabled:bg-gray-300 disabled:shadow-none shadow-[0_0_0_12px_#d1fae5,0_0_0_24px_#ecfdf5,0_14px_30px_rgba(5,150,105,.35)] active:scale-[0.98]"
+              >
+                <Icon name="mapPin" width={36} height={36} strokeWidth={2} />
+                <span className="text-xl font-extrabold">{processing ? 'กำลังบันทึก' : 'เช็คอิน'}</span>
+                <span className="text-xs text-emerald-50 px-4 text-center leading-tight">
+                  {!myPosition ? 'รอ GPS...'
+                    : !selectedSite ? 'เลือกไซต์งานก่อน'
+                    : !isInRange ? 'อยู่นอกรัศมี'
+                    : 'แตะเพื่อบันทึกเวลา'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
 

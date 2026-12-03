@@ -213,16 +213,16 @@ export default function NewLeavePage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <PageHeader title="ยื่นคำขอลา" />
+    <div className="min-h-screen bg-[var(--color-app-bg)]">
+      <PageHeader title="ยื่นคำขอลา" subtitle="วันลาคงเหลือปีนี้" onBack={() => router.push('/dashboard')} />
+      <div className="bg-brand-700 h-12 -mt-px" aria-hidden="true" />
 
-      <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
+      <div className="max-w-lg mx-auto px-4 -mt-10 pb-32 space-y-5">
 
-        {/* โควต้าการลา */}
+        {/* โควต้าการลา (การ์ดลอย) */}
         {quota && (
-          <div className="bg-white rounded-xl p-4 border border-gray-100">
-            <p className="text-sm font-semibold text-gray-700 mb-3">โควต้าการลาปีนี้</p>
-            <div className="space-y-2.5">
+          <div className="bg-white rounded-3xl p-4 shadow-[0_10px_26px_rgba(4,120,87,.16),0_2px_6px_rgba(15,23,42,.06)]">
+            <div className="grid grid-cols-3 gap-3">
               {[
                 { label: 'ลาป่วย', used: usage.sick, total: quota.sick_leave_quota },
                 { label: 'ลากิจ', used: usage.personal, total: quota.personal_leave_quota },
@@ -230,13 +230,13 @@ export default function NewLeavePage() {
               ].map(item => {
                 const { pct, color, remaining } = getQuotaBar(item.used, item.total)
                 return (
-                  <div key={item.label}>
-                    <div className="flex justify-between text-xs text-gray-600 mb-1">
-                      <span>{item.label}</span>
-                      <span className="font-medium">เหลือ {remaining}/{item.total} วัน</span>
-                    </div>
-                    <div className="w-full bg-gray-100 rounded-full h-2">
-                      <div className={`h-2 rounded-full ${color} transition-all`} style={{ width: `${pct}%` }} />
+                  <div key={item.label} className="min-w-0">
+                    <p className="text-xs text-gray-500">{item.label}</p>
+                    <p className="text-xl font-extrabold text-gray-900 leading-tight tabular-nums">
+                      {remaining}<span className="text-xs font-medium text-gray-400"> / {item.total} วัน</span>
+                    </p>
+                    <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1.5">
+                      <div className={`h-1.5 rounded-full ${color} transition-all`} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 )
@@ -246,20 +246,28 @@ export default function NewLeavePage() {
         )}
 
         {/* ประเภทการลา */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">ประเภทการลา</label>
-          <select
-            value={form.leave_type_id}
-            onChange={e => { setForm({ ...form, leave_type_id: e.target.value }); setFieldErrors(fe => ({ ...fe, type: undefined })) }}
-            className={`w-full border rounded-lg px-3 py-2.5 min-h-11 text-gray-800 bg-white ${fieldErrors.type ? 'border-red-400' : 'border-gray-300'}`}
-          >
-            <option value="">เลือกประเภท</option>
-            {leaveTypes.map(t => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
+        <fieldset>
+          <legend className="block text-sm font-semibold text-gray-800 mb-2">ประเภทการลา</legend>
+          <div className="flex flex-wrap gap-2">
+            {leaveTypes.map(t => {
+              const on = form.leave_type_id === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => { setForm({ ...form, leave_type_id: t.id }); setFieldErrors(fe => ({ ...fe, type: undefined })) }}
+                  className={`min-h-11 px-4 rounded-full text-sm border-[1.5px] transition ${
+                    on ? 'border-brand-600 bg-brand-50 text-brand-700 font-semibold' : fieldErrors.type ? 'border-red-300 bg-white text-gray-700' : 'border-gray-200 bg-white text-gray-700'
+                  }`}
+                >
+                  {t.name}
+                </button>
+              )
+            })}
+          </div>
           <FieldError message={fieldErrors.type} />
-        </div>
+        </fieldset>
 
         {/* มาสาย */}
         {isLate && (
@@ -278,31 +286,28 @@ export default function NewLeavePage() {
 
         {/* วันที่ */}
         {!isLate && (
-          <>
-            <div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0">
               <label className="block text-sm font-medium text-gray-700 mb-1">วันที่เริ่ม</label>
               <input
                 type="date"
                 value={form.start_date}
                 onChange={e => { setForm({ ...form, start_date: e.target.value, end_date: e.target.value }); setFieldErrors(fe => ({ ...fe, date: undefined })) }}
-                className={`w-full border rounded-lg px-3 py-2.5 min-h-11 text-gray-800 ${fieldErrors.date ? 'border-red-400' : 'border-gray-300'}`}
+                className={`w-full border-[1.5px] rounded-2xl px-3 min-h-12 text-gray-800 bg-white ${fieldErrors.date ? 'border-red-400' : 'border-gray-200'}`}
               />
               <FieldError message={fieldErrors.date} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-sm font-medium text-gray-700 mb-1">วันที่สิ้นสุด</label>
               <input
                 type="date"
                 value={form.end_date}
                 min={form.start_date}
                 onChange={e => setForm({ ...form, end_date: e.target.value })}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-gray-800"
+                className="w-full border-[1.5px] border-gray-200 rounded-2xl px-3 min-h-12 text-gray-800 bg-white"
               />
             </div>
-            {form.start_date && form.end_date && (
-              <p className="text-sm text-blue-600 font-medium">รวม {calcDays()} วัน</p>
-            )}
-          </>
+          </div>
         )}
 
         {/* เหตุผล */}
@@ -312,7 +317,7 @@ export default function NewLeavePage() {
             value={form.reason}
             onChange={e => setForm({ ...form, reason: e.target.value })}
             rows={3}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-gray-800 resize-none"
+            className="w-full border-[1.5px] border-gray-200 rounded-2xl px-3 py-2.5 text-gray-800 resize-none bg-white"
             placeholder="ระบุเหตุผล..."
           />
         </div>
@@ -323,9 +328,21 @@ export default function NewLeavePage() {
           </div>
         )}
 
-        <Button variant="primary" fullWidth onClick={handleSubmit} disabled={submitting} className="py-3">
-          {submitting ? 'กำลังส่ง...' : 'ส่งคำขอลา'}
-        </Button>
+      </div>
+
+      {/* ปุ่มส่งติดล่างจอ */}
+      <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-gray-100 pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-lg mx-auto px-4 py-3 flex items-center gap-3">
+          <div className="shrink-0">
+            <p className="text-[11px] text-gray-500">รวม</p>
+            <p className="text-lg font-extrabold text-brand-700 leading-tight">
+              {isLate ? `${form.late_minutes || 0} นาที` : form.start_date && form.end_date ? `${calcDays()} วัน` : '–'}
+            </p>
+          </div>
+          <Button variant="primary" fullWidth onClick={handleSubmit} disabled={submitting} className="min-h-12 rounded-2xl text-base shadow-[0_8px_18px_rgba(5,150,105,.3)]">
+            {submitting ? 'กำลังส่ง...' : 'ส่งคำขอลา'}
+          </Button>
+        </div>
       </div>
     </div>
   )

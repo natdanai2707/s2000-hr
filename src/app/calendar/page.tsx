@@ -153,12 +153,12 @@ export default function CalendarPage() {
 
     return (
       <div className="min-h-screen bg-gray-50">
-        <div className="bg-white border-b px-4 py-4 flex items-center gap-3">
-          <button onClick={() => setShowDayModal(false)} className="text-gray-400">←</button>
+        <div className="bg-brand-700 text-white px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sticky top-0 z-20 flex items-center gap-3">
+          <button onClick={() => setShowDayModal(false)} aria-label="ย้อนกลับ" className="text-white/90 text-xl min-w-11 min-h-11 -ml-2 flex items-center">←</button>
           <div>
-            <h1 className="font-semibold text-gray-800">{displayDate}</h1>
+            <h1 className="font-bold text-white text-[17px]">{displayDate}</h1>
             {selectedData.isHoliday && (
-              <p className="text-xs text-purple-600">🎌 {selectedData.holidayName}</p>
+              <p className="text-xs text-purple-100">🎌 {selectedData.holidayName}</p>
             )}
           </div>
         </div>
@@ -268,9 +268,9 @@ export default function CalendarPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b px-4 py-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className="text-gray-400">←</button>
-        <h1 className="font-semibold text-gray-800">ปฏิทิน</h1>
+      <div className="bg-brand-700 text-white px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sticky top-0 z-20 flex items-center gap-3">
+        <button onClick={() => router.back()} aria-label="ย้อนกลับ" className="text-white/90 text-xl min-w-11 min-h-11 -ml-2 flex items-center">←</button>
+        <h1 className="font-bold text-white text-[17px]">ปฏิทิน</h1>
       </div>
 
       <div className="max-w-lg mx-auto px-4 py-4 pb-24">
@@ -278,7 +278,7 @@ export default function CalendarPage() {
         {/* Month Navigation */}
         <div className="flex items-center justify-between mb-4">
           <button onClick={prevMonth} className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 text-lg">‹</button>
-          <h2 className="font-semibold text-gray-800">
+          <h2 className="font-bold text-white text-[17px]">
             {thaiMonths[viewMonth]} {viewYear + 543}
           </h2>
           <button onClick={nextMonth} className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 text-lg">›</button>
