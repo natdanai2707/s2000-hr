@@ -176,6 +176,26 @@ export default function StaffPage() {
     }
   }
 
+  async function handleDelete() {
+    const emp = list.find(e => e.id === editingId)
+    if (!emp || !window.confirm(`ลบ ${emp.employee_code} ${emp.name} ออกจากระบบ?\n\nใช้สำหรับพนักงานที่เพิ่มผิดเท่านั้น ระบบจะเก็บสำเนาไว้ในประวัติ`)) return
+    setSubmitting(true)
+    setFormError('')
+    try {
+      const res = await fetch('/api/admin/delete-employee', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: emp.id }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      await fetchData()
+      setShowForm(false)
+    } catch (e) {
+      setFormError(e instanceof Error && e.message ? e.message : 'ลบไม่สำเร็จ')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   async function toggleActive(emp: Employee) {
     try {
       const { error } = await supabase.from('employees').update({ is_active: !emp.is_active }).eq('id', emp.id)
@@ -309,6 +329,17 @@ export default function StaffPage() {
           <Button variant="primary" fullWidth onClick={handleSubmit} disabled={submitting} className="py-3">
             {submitting ? 'กำลังบันทึก...' : editingId ? 'บันทึกการแก้ไข' : 'เพิ่มพนักงาน'}
           </Button>
+
+          {editingId && (
+            <div className="pt-4 mt-2 border-t border-gray-100">
+              <Button variant="danger" fullWidth onClick={handleDelete} disabled={submitting}>
+                ลบพนักงานนี้ (เฉพาะที่เพิ่มผิด)
+              </Button>
+              <p className="text-xs text-gray-400 mt-1.5">
+                ลบได้เฉพาะคนที่ยังไม่มีข้อมูลในระบบ (ลา บันทึกงาน เช็คอิน OT เงินเดือน) — ถ้ามีแล้วให้ใช้ปุ่ม &quot;ปิด&quot; แทน
+              </p>
+            </div>
+          )}
         </div>
       </div>
     )
