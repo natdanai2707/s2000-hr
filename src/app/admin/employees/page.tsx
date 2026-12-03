@@ -24,6 +24,15 @@ interface RegRequest {
 
 type Tab = 'emp' | 'appr'
 
+interface NewEmpForm { employee_code: string; name: string; position: string; employee_type: 'daily' | 'monthly'; rate: string; start_date: string }
+
+// รหัสถัดไปตามประเภท: รายเดือน M###, รายวัน D###
+function nextCode(codes: string[], type: 'daily' | 'monthly'): string {
+  const prefix = type === 'monthly' ? 'M' : 'D'
+  const nums = codes.filter(c => c?.toUpperCase().startsWith(prefix)).map(c => parseInt(c.slice(1), 10)).filter(n => !isNaN(n))
+  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`
+}
+
 export default function EmployeeLineBindingPage() {
   const { data: session, status } = useSession()
   const router = useRouter()
@@ -35,6 +44,10 @@ export default function EmployeeLineBindingPage() {
   const [savingId, setSavingId] = useState<string | null>(null)
   const [savedId, setSavedId] = useState<string | null>(null)
   const [regTarget, setRegTarget] = useState<Record<string, string>>({})
+  // โหมดของแต่ละคำขอ: สร้างพนักงานใหม่ (ค่าเริ่มต้น) หรือ ผูกกับพนักงานที่มีอยู่
+  const [regMode, setRegMode] = useState<Record<string, 'new' | 'link'>>({})
+  const [regForm, setRegForm] = useState<Record<string, NewEmpForm>>({})
+  const [allCodes, setAllCodes] = useState<string[]>([])
   const [regBusyId, setRegBusyId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -74,6 +87,8 @@ export default function EmployeeLineBindingPage() {
       if (apprRes.error) throw apprRes.error
       // registration_requests อาจยังไม่มีตาราง (ยังไม่รัน migration) — ไม่ให้ล้มทั้งหน้า
       if (!regRes.error) setRegs((regRes.data || []) as RegRequest[])
+      const { data: codes } = await supabase.from('employees').select('employee_code')
+      setAllCodes((codes || []).map(c => c.employee_code))
 
       setEmployees(
         (empRes.data || []).map(e => ({
@@ -169,6 +184,48 @@ export default function EmployeeLineBindingPage() {
     }
   }
 
+  function formFor(reg: RegRequest): NewEmpForm {
+    return regForm[reg.id] || {
+      employee_code: nextCode(allCodes, 'daily'),
+      name: [reg.first_name, reg.last_name].filter(Boolean).join(' '),
+      position: '',
+      employee_type: 'daily',
+      rate: '',
+      start_date: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }),
+    }
+  }
+  function setForm(reg: RegRequest, patch: Partial<NewEmpForm>) {
+    setRegForm(f => {
+      const cur = f[reg.id] || formFor(reg)
+      const next = { ...cur, ...patch }
+      // เปลี่ยนประเภท → เสนอรหัสใหม่ให้ตรง prefix (ถ้ายังไม่ได้แก้รหัสเอง)
+      if (patch.employee_type && cur.employee_code === nextCode(allCodes, cur.employee_type)) {
+        next.employee_code = nextCode(allCodes, patch.employee_type)
+      }
+      return { ...f, [reg.id]: next }
+    })
+  }
+
+  async function createFromReg(reg: RegRequest) {
+    const f = formFor(reg)
+    setRegBusyId(reg.id)
+    setError('')
+    try {
+      const res = await fetch('/api/admin/register-employee', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ registration_id: reg.id, ...f }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      setRegs(rs => rs.filter(r => r.id !== reg.id))
+      await fetchData()
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'สร้างพนักงานไม่สำเร็จ')
+    } finally {
+      setRegBusyId(null)
+    }
+  }
+
   // คำขอที่ไม่ใช่พนักงานจริง — ปิดทิ้ง
   async function dismissReg(reg: RegRequest) {
     setRegBusyId(reg.id)
@@ -228,44 +285,86 @@ export default function EmployeeLineBindingPage() {
                     )}
                     <p className="text-xs font-mono text-gray-500 break-all mt-1 select-all">{reg.line_user_id}</p>
 
-                    {/* เลือกพนักงานที่จะผูก แล้วกดผูกในคลิกเดียว */}
-                    <select
-                      value={regTarget[reg.id] || ''}
-                      onChange={e => setRegTarget(t => ({ ...t, [reg.id]: e.target.value }))}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2.5 min-h-11 text-sm text-gray-800 bg-white mt-2"
-                    >
-                      <option value="">เลือกพนักงานที่จะผูก...</option>
-                      {employees.map(emp => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.name} ({emp.subtitle}){emp.line_user_id ? ' · ผูกแล้ว' : ''}
-                        </option>
-                      ))}
-                    </select>
+                    {(() => {
+                      const mode = regMode[reg.id] || 'new'
+                      const f = formFor(reg)
+                      const inp = 'w-full border border-gray-300 rounded-lg px-3 min-h-11 text-sm text-gray-800 bg-white'
+                      return (
+                        <>
+                          <div className="flex gap-1 bg-white/70 rounded-lg p-1 mt-2" role="tablist">
+                            {([['new', 'สร้างพนักงานใหม่'], ['link', 'ผูกกับพนักงานที่มีอยู่']] as const).map(([k, label]) => (
+                              <button key={k} role="tab" aria-selected={mode === k} onClick={() => setRegMode(m => ({ ...m, [reg.id]: k }))}
+                                className={`flex-1 min-h-10 rounded-md text-xs font-medium ${mode === k ? 'bg-brand-600 text-white' : 'text-gray-600'}`}>{label}</button>
+                            ))}
+                          </div>
 
-                    <div className="flex gap-2 mt-2">
-                      <Button
-                        variant="primary"
-                        onClick={() => bindReg(reg)}
-                        disabled={regBusyId === reg.id || !regTarget[reg.id]}
-                        className="flex-1"
-                      >
-                        {regBusyId === reg.id ? '...' : '🔗 ผูกกับพนักงานนี้'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => dismissReg(reg)}
-                        disabled={regBusyId === reg.id}
-                        className="shrink-0"
-                      >
-                        ไม่ใช่พนักงาน
-                      </Button>
-                    </div>
+                          {mode === 'new' ? (
+                            <div className="space-y-2 mt-2">
+                              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
+                                <label className="text-xs text-gray-500">รหัส
+                                  <input value={f.employee_code} onChange={e => setForm(reg, { employee_code: e.target.value })} className={`${inp} mt-1`} />
+                                </label>
+                                <label className="text-xs text-gray-500">ชื่อ-สกุล (ใส่คำนำหน้าได้)
+                                  <input value={f.name} onChange={e => setForm(reg, { name: e.target.value })} className={`${inp} mt-1`} />
+                                </label>
+                              </div>
+                              <label className="block text-xs text-gray-500">ตำแหน่ง
+                                <input value={f.position} onChange={e => setForm(reg, { position: e.target.value })} className={`${inp} mt-1`} placeholder="เช่น ช่างเชื่อม" />
+                              </label>
+                              <div className="flex gap-2">
+                                {(['daily', 'monthly'] as const).map(t => (
+                                  <button key={t} type="button" aria-pressed={f.employee_type === t} onClick={() => setForm(reg, { employee_type: t })}
+                                    className={`flex-1 min-h-11 rounded-lg text-sm border ${f.employee_type === t ? 'border-brand-600 bg-brand-50 text-brand-700 font-semibold' : 'border-gray-300 bg-white text-gray-600'}`}>
+                                    {t === 'daily' ? 'รายวัน' : 'รายเดือน'}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="text-xs text-gray-500">{f.employee_type === 'daily' ? 'ค่าแรง/วัน (บาท)' : 'เงินเดือน (บาท)'}
+                                  <input type="number" inputMode="decimal" min={0} value={f.rate} onChange={e => setForm(reg, { rate: e.target.value })} className={`${inp} mt-1`} />
+                                </label>
+                                <label className="text-xs text-gray-500">วันเริ่มงาน
+                                  <input type="date" value={f.start_date} onChange={e => setForm(reg, { start_date: e.target.value })} className={`${inp} mt-1`} />
+                                </label>
+                              </div>
+                              <div className="flex gap-2">
+                                <Button variant="primary" onClick={() => createFromReg(reg)} disabled={regBusyId === reg.id || !f.employee_code.trim() || !f.name.trim() || !(Number(f.rate) > 0)} className="flex-1">
+                                  {regBusyId === reg.id ? '...' : 'สร้างพนักงาน + ผูก LINE'}
+                                </Button>
+                                <Button variant="secondary" onClick={() => dismissReg(reg)} disabled={regBusyId === reg.id} className="shrink-0">ไม่ใช่พนักงาน</Button>
+                              </div>
+                              <p className="text-[11px] text-gray-500">โควต้าลาเริ่มต้น ป่วย 30 / กิจ 3 / พักร้อน 6 · เลขบัญชีและค่าโทรศัพท์ เพิ่มภายหลังในหน้าจัดการพนักงาน</p>
+                            </div>
+                          ) : (
+                            <>
+                              <select
+                                value={regTarget[reg.id] || ''}
+                                onChange={e => setRegTarget(t => ({ ...t, [reg.id]: e.target.value }))}
+                                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 min-h-11 text-sm text-gray-800 bg-white mt-2"
+                                aria-label="เลือกพนักงานที่จะผูก"
+                              >
+                                <option value="">เลือกพนักงานที่จะผูก...</option>
+                                {employees.filter(emp => !emp.line_user_id).map(emp => (
+                                  <option key={emp.id} value={emp.id}>{emp.name} ({emp.subtitle})</option>
+                                ))}
+                              </select>
+                              <div className="flex gap-2 mt-2">
+                                <Button variant="primary" onClick={() => bindReg(reg)} disabled={regBusyId === reg.id || !regTarget[reg.id]} className="flex-1">
+                                  {regBusyId === reg.id ? '...' : 'ผูกกับพนักงานนี้'}
+                                </Button>
+                                <Button variant="secondary" onClick={() => dismissReg(reg)} disabled={regBusyId === reg.id} className="shrink-0">ไม่ใช่พนักงาน</Button>
+                              </div>
+                            </>
+                          )}
+                        </>
+                      )
+                    })()}
                   </div>
                 )
               })}
             </div>
             <p className="text-xs text-gray-400 mt-2">
-              เลือกพนักงานที่ตรงกับคำขอ แล้วกด “ผูกกับพนักงานนี้” ระบบจะตั้งค่า Line ID ให้อัตโนมัติ
+              พนักงานใหม่: กรอกรหัส ตำแหน่ง ค่าแรง แล้วกด “สร้างพนักงาน + ผูก LINE” · ถ้ามีชื่อในระบบอยู่แล้วให้เลือก “ผูกกับพนักงานที่มีอยู่”
             </p>
           </div>
         )}
