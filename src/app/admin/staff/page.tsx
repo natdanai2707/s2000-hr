@@ -20,6 +20,11 @@ interface Employee {
   start_date: string | null
   line_user_id: string | null
   is_active: boolean
+  bank_code?: string | null
+  bank_account?: string | null
+  phone_allowance?: number | null
+  vehicle_allowance?: number | null
+  sso_exempt?: boolean | null
 }
 
 const emptyForm = () => ({
@@ -35,6 +40,11 @@ const emptyForm = () => ({
   start_date: '',
   line_user_id: '',
   is_active: true,
+  bank_code: '006',
+  bank_account: '',
+  phone_allowance: '',
+  vehicle_allowance: '',
+  sso_exempt: false,
 })
 
 export default function StaffPage() {
@@ -48,6 +58,8 @@ export default function StaffPage() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
   const [showInactive, setShowInactive] = useState(false)
+  // มีคอลัมน์ธนาคาร/ค่าโทรศัพท์ (หลังรัน migration 0004) หรือยัง
+  const hasPayrollCols = list.length > 0 && 'phone_allowance' in list[0]
 
   useEffect(() => {
     if (status === 'loading') return
@@ -93,6 +105,11 @@ export default function StaffPage() {
       start_date: emp.start_date || '',
       line_user_id: emp.line_user_id || '',
       is_active: emp.is_active,
+      bank_code: emp.bank_code || '006',
+      bank_account: emp.bank_account || '',
+      phone_allowance: emp.phone_allowance ? String(emp.phone_allowance) : '',
+      vehicle_allowance: emp.vehicle_allowance ? String(emp.vehicle_allowance) : '',
+      sso_exempt: !!emp.sso_exempt,
     })
     setEditingId(emp.id)
     setFormError('')
@@ -121,6 +138,14 @@ export default function StaffPage() {
       start_date: form.start_date || null,
       line_user_id: form.line_user_id.trim() || null,
       is_active: form.is_active,
+      // ข้อมูลเงินเดือน/ธนาคาร (มีหลังรัน migration 0004)
+      ...(hasPayrollCols ? {
+        bank_code: form.bank_code.trim() || '006',
+        bank_account: form.bank_account.replace(/\D/g, '') || null,
+        phone_allowance: num(form.phone_allowance) ?? 0,
+        vehicle_allowance: num(form.vehicle_allowance) ?? 0,
+        sso_exempt: form.sso_exempt,
+      } : {}),
     }
 
     try {
@@ -131,11 +156,41 @@ export default function StaffPage() {
         if (error.code === '23505') throw new Error('รหัสพนักงานนี้มีอยู่แล้ว')
         throw error
       }
+      // บันทึกประวัติการแก้ไขเรท/ข้อมูลพนักงาน (ตรวจย้อนหลังได้)
+      if (hasPayrollCols) {
+        const before = editingId ? list.find(e => e.id === editingId) : null
+        const changed = Object.fromEntries(Object.entries(payload).filter(([k, v]) => !before || (before as unknown as Record<string, unknown>)[k] !== v))
+        await supabase.from('audit_log').insert({
+          entity: 'employees', entity_id: editingId || payload.employee_code, action: editingId ? 'update' : 'create',
+          detail: { changed, before: before ? Object.fromEntries(Object.keys(changed).map(k => [k, (before as unknown as Record<string, unknown>)[k]])) : null },
+          actor: session?.user?.employeeName || session?.user?.name || 'admin',
+        })
+      }
       await fetchData()
       setShowForm(false)
     } catch (e: any) {
       console.error('save staff error:', e)
       setFormError(e?.message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleDelete() {
+    const emp = list.find(e => e.id === editingId)
+    if (!emp || !window.confirm(`ลบ ${emp.employee_code} ${emp.name} ออกจากระบบ?\n\nใช้สำหรับพนักงานที่เพิ่มผิดเท่านั้น ระบบจะเก็บสำเนาไว้ในประวัติ`)) return
+    setSubmitting(true)
+    setFormError('')
+    try {
+      const res = await fetch('/api/admin/delete-employee', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: emp.id }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      await fetchData()
+      setShowForm(false)
+    } catch (e) {
+      setFormError(e instanceof Error && e.message ? e.message : 'ลบไม่สำเร็จ')
     } finally {
       setSubmitting(false)
     }
@@ -211,6 +266,36 @@ export default function StaffPage() {
             </div>
           )}
 
+          {hasPayrollCols && (
+            <div className="space-y-3 rounded-xl bg-gray-50 p-3">
+              <p className="text-sm font-medium text-gray-700">ข้อมูลจ่ายเงินเดือน</p>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <p className="text-xs text-gray-400 mb-1">ธนาคาร</p>
+                  <input value={form.bank_code} onChange={e => setForm({ ...form, bank_code: e.target.value })} className={inputCls} placeholder="006" aria-label="รหัสธนาคาร" />
+                </div>
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-400 mb-1">เลขบัญชี</p>
+                  <input inputMode="numeric" value={form.bank_account} onChange={e => setForm({ ...form, bank_account: e.target.value })} className={inputCls} placeholder="ตัวเลข 10 หลัก" aria-label="เลขบัญชี" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-xs text-gray-400 mb-1">ค่าโทรศัพท์/เดือน</p>
+                  <input type="number" inputMode="decimal" value={form.phone_allowance} onChange={e => setForm({ ...form, phone_allowance: e.target.value })} className={inputCls} placeholder="0" min={0} aria-label="ค่าโทรศัพท์" />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 mb-1">ค่าสึกหรอรถ/เดือน</p>
+                  <input type="number" inputMode="decimal" value={form.vehicle_allowance} onChange={e => setForm({ ...form, vehicle_allowance: e.target.value })} className={inputCls} placeholder="0" min={0} aria-label="ค่าสึกหรอรถ" />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-gray-700 min-h-11">
+                <input type="checkbox" checked={form.sso_exempt} onChange={e => setForm({ ...form, sso_exempt: e.target.checked })} className="w-5 h-5" />
+                ไม่หักประกันสังคม (เช่น กรรมการ)
+              </label>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">โควต้าการลา (วัน/ปี)</label>
             <div className="grid grid-cols-3 gap-2">
@@ -244,6 +329,17 @@ export default function StaffPage() {
           <Button variant="primary" fullWidth onClick={handleSubmit} disabled={submitting} className="py-3">
             {submitting ? 'กำลังบันทึก...' : editingId ? 'บันทึกการแก้ไข' : 'เพิ่มพนักงาน'}
           </Button>
+
+          {editingId && (
+            <div className="pt-4 mt-2 border-t border-gray-100">
+              <Button variant="danger" fullWidth onClick={handleDelete} disabled={submitting}>
+                ลบพนักงานนี้ (เฉพาะที่เพิ่มผิด)
+              </Button>
+              <p className="text-xs text-gray-400 mt-1.5">
+                ลบได้เฉพาะคนที่ยังไม่มีข้อมูลในระบบ (ลา บันทึกงาน เช็คอิน OT เงินเดือน) — ถ้ามีแล้วให้ใช้ปุ่ม &quot;ปิด&quot; แทน
+              </p>
+            </div>
+          )}
         </div>
       </div>
     )

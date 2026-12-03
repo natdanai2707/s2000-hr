@@ -6,11 +6,13 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { todayISO } from '@/lib/date'
 import { Button, FieldError, PageHeader } from '@/components/ui'
+import { DEFAULT_OT, OtSetting } from '@/lib/payrollEngine'
 
 export default function OTRequestPage() {
   const { data: session } = useSession()
   const router = useRouter()
   const [holidays, setHolidays] = useState<string[]>([])
+  const [otSet, setOtSet] = useState<OtSetting>(DEFAULT_OT)
   const [form, setForm] = useState({
     request_date: todayISO(),
     ot_start: '',
@@ -34,14 +36,17 @@ export default function OTRequestPage() {
     const day = date.getDay()
     if (holidays.includes(form.request_date)) {
       setForm(f => ({ ...f, day_type: 'holiday' }))
-    } else if (day === 0 || day === 6) {
+    } else if (otSet.rest_days.includes(day)) {
       setForm(f => ({ ...f, day_type: 'weekend' }))
     } else {
       setForm(f => ({ ...f, day_type: 'normal' }))
     }
-  }, [form.request_date, holidays])
+  }, [form.request_date, holidays, otSet])
 
   async function fetchHolidays() {
+    // วันหยุดประจำสัปดาห์/ตัวคูณ ตามที่ HR ตั้งค่า (ใช้ค่าเดียวกับรอบเงินเดือน)
+    supabase.from('app_settings').select('value').eq('key', 'ot').maybeSingle()
+      .then(({ data }) => { if (data?.value) setOtSet({ ...DEFAULT_OT, ...data.value }) })
     const year = new Date().getFullYear()
     const { data } = await supabase
       .from('holidays')
@@ -64,9 +69,9 @@ export default function OTRequestPage() {
 
   // ตัวคูณยังคำนวณเบื้องหลังตามกฎหมาย (ไม่โชว์ให้ลูกจ้าง) เพื่อเก็บลงฐานข้อมูล
   function getMultiplier(): number {
-    if (form.day_type === 'holiday') return 3.0
-    if (form.day_type === 'weekend') return 2.0
-    return 1.5
+    if (form.day_type === 'holiday') return otSet.holiday
+    if (form.day_type === 'weekend') return otSet.rest_day
+    return otSet.normal
   }
 
   async function handleSubmit() {

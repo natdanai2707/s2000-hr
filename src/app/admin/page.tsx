@@ -25,12 +25,17 @@ export default function AdminPage() {
   }
 
   const menus = [
-    { icon: '📊', label: 'ออก Payroll (Excel)', sub: 'สรุปเงินเดือน/ค่าแรง 4 ชีต', href: '/admin/export' },
+    { icon: '✅', label: 'อนุมัติทั้งหมด', sub: 'บันทึกงาน / ลา / OT ของทุกคน (แทนหัวหน้า)', href: '/admin/approvals' },
+    { icon: '💰', label: 'รอบเงินเดือน & ไฟล์ธนาคาร', sub: 'คำนวณ · รายการปรับปรุง · ปิดรอบ · Payroll S2000', href: '/admin/payroll' },
+    { icon: '📝', label: 'บันทึกลาแทนพนักงาน', sub: 'ลา / ขาด / สาย ที่พนักงานไม่ได้ยื่น', href: '/admin/leave-entry' },
+    { icon: '💾', label: 'สำรองข้อมูลทั้งหมด', sub: 'ดาวน์โหลดไฟล์ Excel เก็บไว้เอง', href: '/api/admin/backup' },
+    { icon: '📊', label: 'ออก Payroll แบบเดิม (Excel)', sub: 'รายงานสรุป 4 ชีต (แบบเก่า)', href: '/admin/export' },
     { icon: '📄', label: 'ใบปฏิบัติงาน (Excel)', sub: 'รายวัน แยกรายคน', href: '/admin/export-worklog' },
     { icon: '🏗️', label: 'ต้นทุนแรงงานต่องาน', sub: 'รายงานต้นทุนต่อโปรเจกต์', href: '/admin/project-cost' },
     { icon: '👤', label: 'จัดการพนักงาน & เรท', sub: 'เพิ่ม/แก้พนักงาน ค่าแรง โควต้า', href: '/admin/staff' },
     { icon: '👥', label: 'สรุปทีมวันนี้', sub: 'ใครลา/อยู่ไซต์ไหน', href: '/team' },
     { icon: '🔗', label: 'ผูก Line ID', sub: 'ตั้งค่าแจ้งเตือน LINE พนักงาน/หัวหน้า', href: '/admin/employees' },
+    { icon: '📅', label: 'วันหยุดบริษัท', sub: 'เพิ่ม/แก้วันหยุดประจำปี (OT วันหยุด 3 เท่า)', href: '/admin/holidays' },
     { icon: '📍', label: 'จัดการไซต์งาน', sub: 'พิกัด GPS geofencing', href: '/admin/sites' },
     { icon: '🔒', label: 'รอบ Payroll', sub: 'เปิด/ปิดรอบจ่ายเงิน', href: '/admin/payroll-periods' },
   ]
@@ -58,7 +63,7 @@ export default function AdminPage() {
         {menus.map(m => (
           <button
             key={m.href}
-            onClick={() => router.push(m.href)}
+            onClick={() => (m.href.startsWith('/api/') ? (window.location.href = m.href) : router.push(m.href))}
             className="w-full bg-white rounded-2xl p-4 border border-gray-100 flex items-center gap-4 text-left hover:bg-gray-50 transition min-h-16"
           >
             <span className="text-2xl">{m.icon}</span>

@@ -1,5 +1,5 @@
 // การคำนวณสลิปเงินเดือน (read-only) — ใช้สูตรเดียวกับไฟล์ export payroll
-// สำคัญ: ห้ามเปลี่ยนตัวคูณ OT (1.5x) และ ปกส. 3% cap 750 — ให้ตรงกับ Excel ที่ HR ใช้จ่ายจริง
+// สำคัญ: ห้ามเปลี่ยนตัวคูณ OT (1.5x) — ปกส. 5% cap 875 ตามไฟล์จ่ายจริง (ระบบรอบเงินเดือนใหม่อยู่ที่ payrollEngine.ts)
 
 export interface PayslipInput {
   employeeType: 'daily' | 'monthly'
@@ -57,7 +57,7 @@ export function computePayslip(input: PayslipInput): PayslipResult {
     : (monthlySalary / 30) * (absentDays + unpaidLeaveDays)
 
   const grossPay = basePay + otPay + totalAllowance + totalWater
-  const sso = Math.min(grossPay * 0.03, 750)
+  const sso = Math.min(grossPay * 0.05, 875)
   const netPay = grossPay - sso - lateDeduct - absentDeduct
 
   return {
