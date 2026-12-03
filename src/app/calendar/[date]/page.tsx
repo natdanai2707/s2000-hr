@@ -70,11 +70,11 @@ export default function CalendarDayPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b px-4 py-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className="text-gray-400">←</button>
+      <div className="bg-brand-700 text-white px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sticky top-0 z-20 flex items-center gap-3">
+        <button onClick={() => router.back()} aria-label="ย้อนกลับ" className="text-white/90 text-xl min-w-11 min-h-11 -ml-2 flex items-center">←</button>
         <div>
-          <h1 className="font-semibold text-gray-800">{displayDate}</h1>
-          {holiday && <p className="text-xs text-purple-600">🎌 {holiday.name}</p>}
+          <h1 className="font-bold text-white text-[17px]">{displayDate}</h1>
+          {holiday && <p className="text-xs text-purple-100">🎌 {holiday.name}</p>}
         </div>
       </div>
 

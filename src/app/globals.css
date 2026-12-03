@@ -30,11 +30,12 @@
 
   /* พื้นหลังแอป */
   --color-surface: #ffffff;
-  --color-app-bg: #f8fafc;
+  --color-app-bg: #f3f6f5;
+  --color-band: #047857; /* แถบเขียวหัวจอ (design B) */
 }
 
 :root {
-  --background: #f8fafc;
+  --background: #f3f6f5;
   --foreground: #171717;
 }
 

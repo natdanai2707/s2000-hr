@@ -44,18 +44,18 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b px-4 py-4 flex items-center gap-3">
+      <div className="bg-brand-700 text-white px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-4 sticky top-0 z-20 flex items-center gap-3">
         {isManager ? (
-          <div className="w-11 h-11 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center font-bold -ml-1">S2</div>
+          <div className="w-11 h-11 rounded-xl bg-white/15 text-white flex items-center justify-center font-bold -ml-1">S2</div>
         ) : (
-          <button onClick={() => router.push('/dashboard')} className="text-gray-400 min-w-11 min-h-11 -ml-2 flex items-center">←</button>
+          <button onClick={() => router.push('/dashboard')} className="text-white/90 text-xl min-w-11 min-h-11 -ml-2 flex items-center">←</button>
         )}
         <div className="flex-1 min-w-0">
-          <h1 className="font-semibold text-gray-800">จัดการระบบ</h1>
-          <p className="text-xs text-gray-400">{isManager ? `ผู้จัดการ · ${session?.user?.name || ''}` : 'สำหรับ HR / ผู้ดูแลระบบ'}</p>
+          <h1 className="font-bold text-white text-[17px]">จัดการระบบ</h1>
+          <p className="text-xs text-emerald-100">{isManager ? `ผู้จัดการ · ${session?.user?.name || ''}` : 'สำหรับ HR / ผู้ดูแลระบบ'}</p>
         </div>
         {isManager && (
-          <button onClick={() => signOut({ callbackUrl: '/login' })} className="text-xs text-gray-400 min-h-11 px-2">ออกจากระบบ</button>
+          <button onClick={() => signOut({ callbackUrl: '/login' })} className="text-xs text-emerald-100 min-h-11 px-2">ออกจากระบบ</button>
         )}
       </div>
 
