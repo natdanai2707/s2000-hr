@@ -11,10 +11,10 @@ const boq = [
 function doc(over: Partial<ExtractedDoc> = {}): ExtractedDoc {
   return {
     is_purchase_document: true, supplier_name: 'บจก.เหล็กใต้', document_no: 'PO-001', job_reference: null, project_index: null, document_date: '2026-10-17',
-    has_vat: true, prices_include_vat: false, subtotal: 92000, discount: null, vat: 6440, grand_total: 98440,
+    has_vat: true, prices_include_vat: false, subtotal: 92000, discount: 0, vat: 6440, grand_total: 98440,
     lines: [
-      { description: 'H-BEAM 200x200 6m', qty: 10, unit: 'เส้น', unit_price: 9000, discount_pct: null, discount_amount: null, line_total: 90000, boq_index: 0, qty_factor: null, match_note: null },
-      { description: 'สีกันสนิม', qty: 2, unit: 'กล.', unit_price: 1000, discount_pct: null, discount_amount: null, line_total: 2000, boq_index: 1, qty_factor: null, match_note: null },
+      { description: 'H-BEAM 200x200 6m', qty: 10, unit: 'เส้น', unit_price: 9000, discount_pct: 0, discount_amount: 0, line_total: 90000, boq_index: 0, qty_factor: null, match_note: null },
+      { description: 'สีกันสนิม', qty: 2, unit: 'กล.', unit_price: 1000, discount_pct: 0, discount_amount: 0, line_total: 2000, boq_index: 1, qty_factor: null, match_note: null },
     ],
     warnings: [],
     ...over,
@@ -50,8 +50,8 @@ describe('ตรวจและแปลงรายการที่ Claude �
 
   it('หน่วยต่างกันแต่หาตัวแปลงไม่ได้ ให้ผู้ใช้กรอกเอง ตัวแปลงจาก Claude ใช้ได้แต่ต้องบอกให้ตรวจ', () => {
     const d = doc()
-    d.lines.push({ description: 'เหล็กแผ่น 4x8 6mm', qty: 3, unit: 'แผ่น', unit_price: 5000, discount_pct: null, discount_amount: null, line_total: 15000, boq_index: 2, qty_factor: null, match_note: null })
-    d.lines.push({ description: 'เหล็กแผ่น 4x8 6mm', qty: 1, unit: 'แผ่น', unit_price: 5000, discount_pct: null, discount_amount: null, line_total: 5000, boq_index: 2, qty_factor: 140.4, match_note: null })
+    d.lines.push({ description: 'เหล็กแผ่น 4x8 6mm', qty: 3, unit: 'แผ่น', unit_price: 5000, discount_pct: 0, discount_amount: 0, line_total: 15000, boq_index: 2, qty_factor: null, match_note: null })
+    d.lines.push({ description: 'เหล็กแผ่น 4x8 6mm', qty: 1, unit: 'แผ่น', unit_price: 5000, discount_pct: 0, discount_amount: 0, line_total: 5000, boq_index: 2, qty_factor: 140.4, match_note: null })
     const r = reviewExtraction({ ...d, subtotal: null, vat: null, grand_total: null }, boq)
     expect(r.lines[2]).toMatchObject({ qty_factor: null })
     expect(r.lines[3].qty_factor).toBe(140.4)
@@ -75,7 +75,7 @@ describe('ตรวจและแปลงรายการที่ Claude �
     const r = reviewExtraction(
       doc({
         has_vat: false, prices_include_vat: true, subtotal: 89000, vat: null, grand_total: 89000,
-        lines: [{ description: 'ค่าแรงรื้อและติดตั้งแผ่นหลังคา', qty: 1, unit: 'หลัง', unit_price: 89000, discount_pct: null, discount_amount: null, line_total: 89000, boq_index: null, qty_factor: null, match_note: null }],
+        lines: [{ description: 'ค่าแรงรื้อและติดตั้งแผ่นหลังคา', qty: 1, unit: 'หลัง', unit_price: 89000, discount_pct: 0, discount_amount: 0, line_total: 89000, boq_index: null, qty_factor: null, match_note: null }],
       }),
       boq
     )
@@ -87,8 +87,8 @@ describe('ตรวจและแปลงรายการที่ Claude �
   })
 
   it('ส่วนลดรายบรรทัด 16% ราคาที่บันทึกเป็นราคาหลังลด และยอดรวมตรงกับเอกสาร', () => {
-    const L = (description: string, qty: number, unit: string, unit_price: number, discount_pct: number | null, line_total: number) =>
-      ({ description, qty, unit, unit_price, discount_pct, discount_amount: null, line_total, boq_index: null, qty_factor: null, match_note: null })
+    const L = (description: string, qty: number, unit: string, unit_price: number, discount_pct: number, line_total: number) =>
+      ({ description, qty, unit, unit_price, discount_pct, discount_amount: 0, line_total, boq_index: null, qty_factor: null, match_note: null })
     const r = reviewExtraction(
       doc({
         subtotal: 2214.04, discount: 0, vat: 154.98, grand_total: 2369.02,
@@ -98,9 +98,9 @@ describe('ตรวจและแปลงรายการที่ Claude �
           L('U-Bolt STL.', 5, 'ตัว', 28, 16, 117.6),
           L('SOCKET STL. 1"', 1, 'ตัว', 75, 16, 63),
           L('PLUG STL. 1"', 1, 'ตัว', 57, 16, 47.88),
-          L('BOLT M12x1.75', 3, 'ชุด', 50.92, null, 152.76),
-          L('SCREW M.8x1.25', 20, 'ชุด', 9.32, null, 186.4),
-          L('ซุปเปอร์ลีน 4"', 1, 'ท่อน', 806.4, null, 806.4),
+          L('BOLT M12x1.75', 3, 'ชุด', 50.92, 0, 152.76),
+          L('SCREW M.8x1.25', 20, 'ชุด', 9.32, 0, 186.4),
+          L('ซุปเปอร์ลีน 4"', 1, 'ท่อน', 806.4, 0, 806.4),
         ],
       }),
       boq
@@ -114,7 +114,7 @@ describe('ตรวจและแปลงรายการที่ Claude �
 
   it('ส่วนลดรายบรรทัดอ่านผิด เตือนว่ายอดบรรทัดไม่ตรง', () => {
     const r = reviewExtraction(
-      doc({ subtotal: 537.6, vat: 37.63, grand_total: 575.23, lines: [{ description: 'สลิง', qty: 20, unit: 'เมตร', unit_price: 32, discount_pct: 10, discount_amount: null, line_total: 537.6, boq_index: null, qty_factor: null, match_note: null }] }),
+      doc({ subtotal: 537.6, vat: 37.63, grand_total: 575.23, lines: [{ description: 'สลิง', qty: 20, unit: 'เมตร', unit_price: 32, discount_pct: 10, discount_amount: 0, line_total: 537.6, boq_index: null, qty_factor: null, match_note: null }] }),
       boq
     )
     expect(r.issues.join(' ')).toContain('ลด')

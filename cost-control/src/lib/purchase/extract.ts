@@ -14,8 +14,9 @@ const Line = z.object({
   qty: z.number().nullable().describe('ปริมาณตามที่พิมพ์ในเอกสาร null ถ้าอ่านไม่ออก'),
   unit: z.string().nullable().describe('หน่วยตามเอกสาร เช่น เส้น แผ่น กก. ชุด'),
   unit_price: z.number().nullable().describe('ราคาต่อหน่วยก่อนส่วนลดของบรรทัด ตามที่พิมพ์ ห้ามคำนวณเอง null ถ้าไม่มีหรืออ่านไม่ออก'),
-  discount_pct: z.number().nullable().describe('ส่วนลดของบรรทัดเป็นเปอร์เซ็นต์ตามที่พิมพ์ เช่น 16 สำหรับ 16% null ถ้าบรรทัดนี้ไม่มีส่วนลดหรือส่วนลดเป็นเงิน'),
-  discount_amount: z.number().nullable().describe('ส่วนลดของบรรทัดเป็นจำนวนเงินรวมทั้งบรรทัดตามที่พิมพ์ null ถ้าไม่มีหรือเป็นเปอร์เซ็นต์'),
+  // ไม่ใช้ nullable: API จำกัดช่องที่เป็น null ได้ไม่เกิน 16 ช่องต่อ schema ใช้ 0 แทนไม่มีส่วนลด
+  discount_pct: z.number().describe('ส่วนลดของบรรทัดเป็นเปอร์เซ็นต์ตามที่พิมพ์ เช่น 16 สำหรับ 16% ใส่ 0 ถ้าบรรทัดนี้ไม่มีส่วนลดหรือส่วนลดเป็นเงิน'),
+  discount_amount: z.number().describe('ส่วนลดของบรรทัดเป็นจำนวนเงินรวมทั้งบรรทัดตามที่พิมพ์ ใส่ 0 ถ้าไม่มีหรือเป็นเปอร์เซ็นต์'),
   line_total: z.number().nullable().describe('จำนวนเงินของบรรทัดหลังหักส่วนลดของบรรทัด ตามที่พิมพ์ ห้ามคำนวณเอง'),
   boq_index: z.number().int().nullable().describe('เลข [n] ของรายการ BOQ ที่ตรงกับบรรทัดนี้ null ถ้าไม่ตรงรายการใดเลย'),
   qty_factor: z
@@ -25,7 +26,9 @@ const Line = z.object({
   match_note: z.string().nullable().describe('เหตุผลสั้นๆ ถ้าการจับคู่หรือตัวแปลงหน่วยไม่ชัดเจน'),
 })
 
-const DocSchema = z.object({
+// ช่องที่เป็น null ได้ (nullable) รวมทั้ง schema ต้องไม่เกิน 16 ช่อง ไม่อย่างนั้น API ตอบ 400 ทุกครั้ง
+// มีเทสต์นับไว้ใน purchase-extract-request.test.ts
+export const DocSchema = z.object({
   is_purchase_document: z.boolean().describe('true ถ้าเป็นใบสั่งซื้อ ใบเสนอราคา ใบกำกับภาษี ใบส่งของ หรือใบเสร็จที่มีรายการสินค้าและราคา'),
   supplier_name: z.string().nullable().describe('ชื่อผู้ขาย (ไม่ใช่ชื่อบริษัทผู้ซื้อ เอส-2000)'),
   document_no: z.string().nullable(),
@@ -39,7 +42,7 @@ const DocSchema = z.object({
   has_vat: z.boolean().describe('เอกสารนี้เก็บ VAT หรือไม่ false เมื่อผู้ขายไม่ได้จด VAT เช่น บุคคลธรรมดา บิลเงินสด ไม่มีบรรทัด VAT และไม่ใช่ใบกำกับภาษี'),
   prices_include_vat: z.boolean().describe('ราคาต่อหน่วยและจำนวนเงินรายบรรทัดในเอกสารรวม VAT แล้วหรือไม่ false เสมอเมื่อ has_vat เป็น false'),
   subtotal: z.number().nullable().describe('ยอดรวมรายการก่อนส่วนลดและ VAT ตามที่พิมพ์'),
-  discount: z.number().nullable().describe('ส่วนลดท้ายบิล เป็นจำนวนบวก'),
+  discount: z.number().describe('ส่วนลดท้ายบิล เป็นจำนวนบวก ใส่ 0 ถ้าไม่มี'),
   vat: z.number().nullable(),
   grand_total: z.number().nullable().describe('ยอดสุทธิที่ต้องจ่าย'),
   lines: z.array(Line),
@@ -54,7 +57,8 @@ export function parseExtractedDoc(v: unknown): ExtractedDoc | null {
   const withDefaults = (o: Record<string, unknown>) => ({
     has_vat: true,
     ...o,
-    lines: Array.isArray(o.lines) ? o.lines.map(l => ({ discount_pct: null, discount_amount: null, ...(l as object) })) : o.lines,
+    discount: o.discount ?? 0,
+    lines: Array.isArray(o.lines) ? o.lines.map(l => ({ ...(l as object), discount_pct: (l as { discount_pct?: number | null }).discount_pct ?? 0, discount_amount: (l as { discount_amount?: number | null }).discount_amount ?? 0 })) : o.lines,
   })
   const r = DocSchema.safeParse(v && typeof v === 'object' ? withDefaults(v as Record<string, unknown>) : v)
   return r.success ? r.data : null
