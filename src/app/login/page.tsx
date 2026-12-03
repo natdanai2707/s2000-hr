@@ -15,7 +15,7 @@ export default function LoginPage() {
 
   async function managerLogin() {
     if (!email.trim() || !password) {
-      setMgrError('กรุณากรอกอีเมลและรหัสผ่าน')
+      setMgrError('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน')
       return
     }
     setMgrLoading(true)
@@ -27,7 +27,7 @@ export default function LoginPage() {
         redirect: false,
       })
       if (res?.error) {
-        setMgrError('อีเมลหรือรหัสผ่านไม่ถูกต้อง')
+        setMgrError('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง')
         setMgrLoading(false)
         return
       }
@@ -65,17 +65,19 @@ export default function LoginPage() {
             onClick={() => setShowManager(v => !v)}
             className="w-full text-center text-xs text-gray-400 py-1 min-h-9"
           >
-            {showManager ? 'ซ่อน' : '🔑 เข้าสู่ระบบสำหรับผู้จัดการ (อีเมล)'}
+            {showManager ? 'ซ่อน' : '🔑 เข้าสู่ระบบสำหรับผู้จัดการ / HR'}
           </button>
 
           {showManager && (
             <div className="space-y-2 pt-2 border-t border-gray-100">
               <input
-                type="email"
+                type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                aria-label="อีเมลหรือชื่อผู้ใช้"
                 value={email}
                 onChange={e => { setEmail(e.target.value); setMgrError('') }}
-                placeholder="อีเมล"
+                placeholder="อีเมล หรือ ชื่อผู้ใช้"
                 className="w-full border border-gray-300 rounded-xl px-3 py-2.5 min-h-11 text-sm text-gray-800"
               />
               <input
