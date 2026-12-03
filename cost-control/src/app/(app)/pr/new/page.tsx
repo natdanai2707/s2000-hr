@@ -2,7 +2,7 @@ import { requireUser, loadSettings } from '@/lib/auth'
 import { usesDirectPurchase } from '@/lib/types'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader, EmptyState } from '@/components/app/common'
-import type { PrFormProject } from '@/components/app/pr-form'
+import type { PrFormProject, PendingProject } from '@/components/app/pr-form'
 import { PurchaseEntry } from '@/components/app/purchase-entry'
 
 export default async function NewPrPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
@@ -21,6 +21,20 @@ export default async function NewPrPage({ searchParams }: { searchParams: Promis
   const seesAll = user.profile.role === 'management' || user.profile.role === 'admin'
   const base = supabase.from('v_project_summary').select('project_id, code, name, confirmed_version_id, status').not('confirmed_version_id', 'is', null).in('status', ['active', 'closing'])
   const { data: summaries } = seesAll ? await base : memberIds.length ? await base.in('project_id', memberIds) : { data: [] }
+  // งานที่เปิดแล้วแต่ยังไม่ยืนยัน BOQ: แสดงในรายการแต่เลือกไม่ได้ บอกว่าต้องยืนยัน BOQ ก่อน
+  const pendingBase = supabase.from('v_project_summary').select('project_id, code, name').is('confirmed_version_id', null).in('status', ['draft', 'active', 'closing'])
+  const { data: pendingRows } = seesAll ? await pendingBase : memberIds.length ? await pendingBase.in('project_id', memberIds) : { data: [] }
+  const pendingIds = (pendingRows ?? []).map(p => p.project_id as string)
+  const { data: drafts } = pendingIds.length
+    ? await supabase.from('boq_versions').select('id, project_id, version_no').in('project_id', pendingIds).eq('status', 'draft').order('version_no', { ascending: false })
+    : { data: [] as { id: string; project_id: string; version_no: number }[] }
+  const pendingProjects: PendingProject[] = (pendingRows ?? []).map(p => ({
+    id: p.project_id as string,
+    code: p.code as string,
+    name: p.name as string,
+    draft_version_id: (drafts ?? []).find(d => d.project_id === p.project_id)?.id ?? null,
+  }))
+
   const versionIds = (summaries ?? []).map(s => s.confirmed_version_id as string)
   const { data: items } = versionIds.length
     ? await supabase
@@ -57,10 +71,10 @@ export default async function NewPrPage({ searchParams }: { searchParams: Promis
         subtitle={direct ? 'เลือกรายการ BOQ ใส่ปริมาณและราคา ระบบเทียบกับ BOQ และราคาที่ทดไว้ให้ทันที' : undefined}
         backHref="/pr"
       />
-      {projects.length === 0 ? (
+      {projects.length === 0 && pendingProjects.length === 0 ? (
         <EmptyState title="ไม่มีโครงการที่สร้างใบขอซื้อได้" hint="ต้องเป็นสมาชิกโครงการที่ BOQ ยืนยันแล้ว" />
       ) : (
-        <PurchaseEntry projects={projects} suppliers={suppliers ?? []} settings={settings} initialProjectId={project ?? null} directMode={direct} />
+        <PurchaseEntry projects={projects} pendingProjects={pendingProjects} suppliers={suppliers ?? []} settings={settings} initialProjectId={project ?? null} directMode={direct} />
       )}
     </div>
   )

@@ -51,6 +51,19 @@ export async function loadTodos(
     todos.push({ key: 'late', count: late.length, title: 'งานเลยกำหนดเสร็จ', detail: late.slice(0, 2).map(p => `${p.code} เกิน ${Math.abs(p.days_remaining!)} วัน`).join(' · '), tone: 'warning', href: '/#projects' })
   }
 
+  // งานที่เปิดแล้วแต่ยังไม่ยืนยัน BOQ บันทึกการสั่งซื้อไม่ได้จนกว่าจะยืนยัน
+  const noBoq = opts.projects.filter(p => !p.confirmed_version_id && (p.status === 'draft' || p.status === 'active'))
+  if (noBoq.length) {
+    todos.push({
+      key: 'boq',
+      count: noBoq.length,
+      title: 'งานที่ยังไม่ยืนยัน BOQ บันทึกซื้อไม่ได้',
+      detail: noBoq.slice(0, 2).map(p => p.code).join(' · '),
+      tone: 'warning',
+      href: noBoq.length === 1 ? `/projects/${noBoq[0].project_id}` : '/projects',
+    })
+  }
+
   const unfinished = opts.receivables.filter(r => r.status === 'closing' && closeoutWarnings(r).length > 0)
   if (unfinished.length) {
     const missing = unfinished.reduce((n, r) => n + Math.max(toNumber(r.contract_value) - toNumber(r.billed_excl_vat), 0), 0)

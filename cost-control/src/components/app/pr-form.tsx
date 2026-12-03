@@ -37,6 +37,14 @@ export interface PrFormItem {
   unit_cost: number
   qty_ordered: number
 }
+// งานที่ยังไม่ยืนยัน BOQ: บันทึกซื้อไม่ได้เพราะทุกบรรทัดต้องผูกกับรายการ BOQ
+export interface PendingProject {
+  id: string
+  code: string
+  name: string
+  draft_version_id: string | null // BOQ ที่นำเข้าแล้วแต่ยังไม่ยืนยัน
+}
+
 export interface PrFormProject {
   id: string
   code: string
@@ -188,6 +196,7 @@ function splitStats(lines: Line[]): Map<string, SplitStat> {
 // onSaved = ใช้ในการแนบหลายใบ บันทึกแล้วไม่เปลี่ยนหน้า ให้ผู้ใช้ทำใบถัดไปต่อ
 export function PrForm({
   projects,
+  pendingProjects = [],
   suppliers,
   settings,
   initialProjectId,
@@ -197,6 +206,7 @@ export function PrForm({
   onDuplicates,
 }: {
   projects: PrFormProject[]
+  pendingProjects?: PendingProject[]
   suppliers: { id: string; name: string }[]
   settings: Settings
   initialProjectId: string | null
@@ -447,8 +457,14 @@ export function PrForm({
           <Select value={projectId} onChange={e => { setProjectId(e.target.value); setLines([newLine()]); setAttachmentPath(null) }} required>
             <option value="" disabled>เลือกโครงการ</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+            {pendingProjects.length > 0 && (
+              <optgroup label="ยังไม่ยืนยัน BOQ (เลือกไม่ได้)">
+                {pendingProjects.map(p => <option key={p.id} value={p.id} disabled>{p.code} {p.name}</option>)}
+              </optgroup>
+            )}
           </Select>
         </FormField>
+        {pendingProjects.length > 0 && <PendingBoqNotice projects={pendingProjects} />}
         <label className="flex min-h-12 items-center gap-3 rounded border border-input px-3 py-2">
           <input type="checkbox" className="size-5 accent-primary" checked={vatExempt} onChange={e => toggleVatExempt(e.target.checked)} />
           <span className="flex flex-col">
@@ -785,5 +801,24 @@ export function PrForm({
         </Button>
       </div>
     </form>
+  )
+}
+
+// บอกว่างานไหนยังไม่ขึ้นในรายการเพราะยังไม่ยืนยัน BOQ พร้อมลิงก์ไปยืนยัน
+export function PendingBoqNotice({ projects }: { projects: PendingProject[] }) {
+  return (
+    <details className="rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning-fg">
+      <summary className="cursor-pointer font-semibold">งานที่ยังไม่ยืนยัน BOQ {projects.length} งาน ยังบันทึกซื้อไม่ได้</summary>
+      <ul className="mt-2 space-y-1.5">
+        {projects.map(p => (
+          <li key={p.id}>
+            <Link className="font-semibold underline" href={p.draft_version_id ? `/projects/${p.id}/boq/${p.draft_version_id}` : `/projects/${p.id}/boq/import`}>
+              {p.code} {p.name}
+            </Link>
+            <span className="text-foreground/70"> · {p.draft_version_id ? 'มี BOQ แล้ว กดเพื่อตรวจและยืนยัน' : 'ยังไม่ได้นำเข้า BOQ'}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
