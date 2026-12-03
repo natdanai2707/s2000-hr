@@ -35,7 +35,6 @@ export default function DashboardPage() {
   const [regDone, setRegDone] = useState(false)
   const [regError, setRegError] = useState('')
   const [todayLog, setTodayLog] = useState<{ check_in: string | null; check_out: string | null } | null>(null)
-  const [leaveLeft, setLeaveLeft] = useState<{ sick: number; personal: number; vacation: number } | null>(null)
 
   const today = new Date()
   const [viewYear, setViewYear] = useState(today.getFullYear())
@@ -87,33 +86,15 @@ export default function DashboardPage() {
       if (reqErr) throw reqErr
       setMyRequests(requests || [])
 
-      // การ์ดวันนี้: เช็คอินล่าสุด + วันลาคงเหลือ (ไม่ให้ล้มทั้งหน้าถ้าพลาด)
+      // การ์ดวันนี้: เช็คอินล่าสุด (ไม่แสดงวันลาคงเหลือ ตามนโยบายบริษัท)
       const empId = session!.user.employeeId!
       const tStart = `${todayStr}T00:00:00+07:00`
       const tEnd = `${todayStr}T23:59:59+07:00`
-      const yr = todayStr.slice(0, 4)
       Promise.all([
         supabase.from('attendance_logs').select('check_in, check_out').eq('employee_id', empId)
           .gte('check_in', tStart).lte('check_in', tEnd).order('check_in', { ascending: false }).limit(1),
-        supabase.from('employees').select('sick_leave_quota, personal_leave_quota, vacation_leave_quota').eq('id', empId).maybeSingle(),
-        supabase.from('leave_requests').select('total_days, leave_type:leave_types(code)').eq('employee_id', empId)
-          .eq('status', 'approved').gte('start_date', `${yr}-01-01`).lte('end_date', `${yr}-12-31`),
-      ]).then(([att, emp, lv]) => {
+      ]).then(([att]) => {
         setTodayLog(att.data?.[0] || null)
-        if (emp.data) {
-          const u = { sick: 0, personal: 0, vacation: 0 }
-          for (const l of (lv.data || []) as { total_days: number; leave_type: { code?: string } | null }[]) {
-            const c = l.leave_type?.code
-            if (c === 'SICK' || c === 'SICK_NODOC') u.sick += l.total_days
-            if (c === 'PERSONAL') u.personal += l.total_days
-            if (c === 'VACATION') u.vacation += l.total_days
-          }
-          setLeaveLeft({
-            sick: (emp.data.sick_leave_quota || 0) - u.sick,
-            personal: (emp.data.personal_leave_quota || 0) - u.personal,
-            vacation: (emp.data.vacation_leave_quota || 0) - u.vacation,
-          })
-        }
       }).catch(e => console.error('today card error:', e))
 
       if (session?.user?.approverId) {
@@ -440,20 +421,6 @@ export default function DashboardPage() {
               {checkState === 'in' ? 'เช็คเอาท์' : 'เช็คอิน'}
             </button>
           </div>
-          {leaveLeft && (
-            <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-gray-100">
-              {[
-                { label: 'ลาป่วยเหลือ', v: leaveLeft.sick },
-                { label: 'ลากิจเหลือ', v: leaveLeft.personal },
-                { label: 'พักร้อนเหลือ', v: leaveLeft.vacation },
-              ].map(x => (
-                <div key={x.label} className="text-center">
-                  <p className={`text-xl font-extrabold tabular-nums ${x.v <= 1 ? 'text-amber-600' : 'text-gray-900'}`}>{x.v}</p>
-                  <p className="text-[11px] text-gray-500">{x.label}</p>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
 
         {loadError && (

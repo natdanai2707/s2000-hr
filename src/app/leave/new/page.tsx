@@ -123,15 +123,15 @@ export default function NewLeavePage() {
 
     if (code === 'SICK' || code === 'SICK_NODOC') {
       const remaining = quota.sick_leave_quota - usage.sick
-      if (days > remaining) return `ลาป่วยเหลือ ${remaining} วัน แต่ขอ ${days} วัน`
+      if (days > remaining) return 'จำนวนวันลาป่วยเกินสิทธิ์ที่เหลือ'
     }
     if (code === 'PERSONAL') {
       const remaining = quota.personal_leave_quota - usage.personal
-      if (days > remaining) return `ลากิจเหลือ ${remaining} วัน แต่ขอ ${days} วัน`
+      if (days > remaining) return 'จำนวนวันลากิจเกินสิทธิ์ที่เหลือ'
     }
     if (code === 'VACATION') {
       const remaining = quota.vacation_leave_quota - usage.vacation
-      if (days > remaining) return `ลาพักร้อนเหลือ ${remaining} วัน แต่ขอ ${days} วัน`
+      if (days > remaining) return 'จำนวนวันลาพักร้อนเกินสิทธิ์ที่เหลือ'
     }
     return null
   }
@@ -206,44 +206,13 @@ export default function NewLeavePage() {
     router.push('/dashboard')
   }
 
-  const getQuotaBar = (used: number, total: number) => {
-    const pct = total > 0 ? Math.min((used / total) * 100, 100) : 0
-    const color = pct >= 80 ? 'bg-red-400' : pct >= 50 ? 'bg-yellow-400' : 'bg-green-400'
-    return { pct, color, remaining: total - used }
-  }
-
   return (
     <div className="min-h-screen bg-[var(--color-app-bg)]">
-      <PageHeader title="ยื่นคำขอลา" subtitle="วันลาคงเหลือปีนี้" onBack={() => router.push('/dashboard')} />
-      <div className="bg-brand-700 h-12 -mt-px" aria-hidden="true" />
+      <PageHeader title="ยื่นคำขอลา" onBack={() => router.push('/dashboard')} />
 
-      <div className="max-w-lg mx-auto px-4 -mt-10 pb-32 space-y-5">
+      <div className="max-w-lg mx-auto px-4 pt-5 pb-32 space-y-5">
 
-        {/* โควต้าการลา (การ์ดลอย) */}
-        {quota && (
-          <div className="bg-white rounded-3xl p-4 shadow-[0_10px_26px_rgba(4,120,87,.16),0_2px_6px_rgba(15,23,42,.06)]">
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: 'ลาป่วย', used: usage.sick, total: quota.sick_leave_quota },
-                { label: 'ลากิจ', used: usage.personal, total: quota.personal_leave_quota },
-                { label: 'ลาพักร้อน', used: usage.vacation, total: quota.vacation_leave_quota },
-              ].map(item => {
-                const { pct, color, remaining } = getQuotaBar(item.used, item.total)
-                return (
-                  <div key={item.label} className="min-w-0">
-                    <p className="text-xs text-gray-500">{item.label}</p>
-                    <p className="text-xl font-extrabold text-gray-900 leading-tight tabular-nums">
-                      {remaining}<span className="text-xs font-medium text-gray-400"> / {item.total} วัน</span>
-                    </p>
-                    <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1.5">
-                      <div className={`h-1.5 rounded-full ${color} transition-all`} style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
+        {/* ไม่แสดงวันลาคงเหลือ (นโยบายบริษัท) — ยังตรวจโควต้าตอนกดส่ง */}
 
         {/* ประเภทการลา */}
         <fieldset>
