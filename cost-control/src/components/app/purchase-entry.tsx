@@ -10,7 +10,8 @@ import { newClientRef } from '@/lib/offline/queue'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { Alert } from '@/components/ui/alert'
-import { PrForm, type PrFormProject } from './pr-form'
+import { PrForm, PendingBoqNotice, type PendingProject, type PrFormProject } from './pr-form'
+import { matchProjectByJob } from '@/lib/purchase/job'
 import { PurchaseDocumentPicker, PurchaseDocumentSummary, prepareFile } from './purchase-document-reader'
 import { useToast } from './toast'
 import { cn } from '@/lib/utils'
@@ -65,12 +66,14 @@ const PARALLEL = 3
 // ไม่ได้แนบเอกสาร ใช้ฟอร์มกรอกเองตามเดิม
 export function PurchaseEntry({
   projects,
+  pendingProjects = [],
   suppliers,
   settings,
   initialProjectId,
   directMode,
 }: {
   projects: PrFormProject[]
+  pendingProjects?: PendingProject[]
   suppliers: { id: string; name: string }[]
   settings: Settings
   initialProjectId: string | null
@@ -165,15 +168,16 @@ export function PurchaseEntry({
   const busy = docs.filter(d => d.status === 'queued' || d.status === 'reading').length
 
   if (!online) {
-    return <PrForm projects={projects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
+    return <PrForm projects={projects} pendingProjects={pendingProjects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
   }
 
   return (
     <div className="space-y-4">
       <PurchaseDocumentPicker onFiles={files => void addFiles(files)} count={docs.length} />
+      {docs.length > 0 && pendingProjects.length > 0 && <PendingBoqNotice projects={pendingProjects} />}
 
       {docs.length === 0 ? (
-        <PrForm projects={projects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
+        <PrForm projects={projects} pendingProjects={pendingProjects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
       ) : (
         <>
           <div className="space-y-1.5">
@@ -231,6 +235,18 @@ export function PurchaseEntry({
                 <div className="space-y-3">
                   {d.status === 'error' && <Alert tone="danger">{d.error}</Alert>}
                   {d.status === 'unassigned' && d.result && <PurchaseDocumentSummary result={d.result} />}
+                  {d.status === 'unassigned' && d.result && (() => {
+                    const id = matchProjectByJob(d.result.job_reference, pendingProjects)
+                    const p = pendingProjects.find(x => x.id === id)
+                    return p ? (
+                      <Alert tone="warning">
+                        เลขงานในเอกสารตรงกับ {p.code} {p.name} แต่งานนี้ยังไม่ยืนยัน BOQ จึงบันทึกซื้อไม่ได้{' '}
+                        <Link className="font-semibold underline" href={p.draft_version_id ? `/projects/${p.id}/boq/${p.draft_version_id}` : `/projects/${p.id}/boq/import`}>
+                          {p.draft_version_id ? 'ไปยืนยัน BOQ' : 'ไปนำเข้า BOQ'}
+                        </Link>
+                      </Alert>
+                    ) : null
+                  })()}
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <Select value={d.pick} onChange={e => patch(d.key, { pick: e.target.value })} className="sm:flex-1">
                       <option value="">{d.status === 'error' ? 'อ่านใหม่โดยให้ระบบหาโครงการ' : 'เลือกโครงการ'}</option>

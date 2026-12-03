@@ -47,7 +47,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const direct = usesDirectPurchase(settings, user.profile.role)
   const needItems = (tab === 'overview' || tab === 'boq') && !!s.confirmed_version_id
 
-  const [{ data: branch }, { data: versions }, { data: items }, { data: sections }, { data: prs }, { data: allProfiles }] = await Promise.all([
+  const [{ data: branch }, { data: versions }, { data: items }, { data: sections }, { data: prs }, { data: allProfiles }, { data: draftBoq }] = await Promise.all([
     supabase.from('branches').select('name').eq('id', s.branch_id).maybeSingle(),
     tab === 'boq' ? supabase.from('boq_versions').select('*').eq('project_id', id).order('version_no', { ascending: false }) : Promise.resolve({ data: null }),
     needItems ? supabase.from('v_boq_item_costs').select('*').eq('boq_version_id', s.confirmed_version_id!) : Promise.resolve({ data: [] as BoqItemCost[] }),
@@ -64,6 +64,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           .limit(tab === 'overview' ? 3 : 100)
       : Promise.resolve({ data: null }),
     tab === 'team' ? supabase.from('profiles').select('id, full_name, role, is_active').eq('is_active', true).order('full_name') : Promise.resolve({ data: null }),
+    // ยังไม่มี BOQ ยืนยัน: หาฉบับที่นำเข้าแล้วแต่ยังไม่ยืนยัน ให้กดไปยืนยันได้ทันที
+    !s.confirmed_version_id
+      ? supabase.from('boq_versions').select('id, version_no').eq('project_id', id).eq('status', 'draft').order('version_no', { ascending: false }).limit(1).maybeSingle()
+      : Promise.resolve({ data: null }),
   ])
 
   const role = user.profile.role
@@ -191,8 +195,16 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               </>
             ) : (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-[15px]">ยังไม่มี BOQ ยืนยัน นำเข้า BOQ เพื่อเริ่มคุมต้นทุนของงานนี้</p>
-                {canManage && <Button asChild><Link href={`/projects/${id}/boq/import`}>นำเข้า BOQ</Link></Button>}
+                <p className="text-[15px]">
+                  {draftBoq
+                    ? 'นำเข้า BOQ แล้วแต่ยังไม่ยืนยัน ต้องยืนยันก่อนจึงบันทึกการสั่งซื้อและคุมต้นทุนงานนี้ได้'
+                    : 'ยังไม่มี BOQ นำเข้า BOQ แล้วยืนยัน จึงบันทึกการสั่งซื้อและคุมต้นทุนงานนี้ได้'}
+                </p>
+                {draftBoq ? (
+                  <Button asChild><Link href={`/projects/${id}/boq/${draftBoq.id}`}>ตรวจและยืนยัน BOQ</Link></Button>
+                ) : (
+                  canManage && <Button asChild><Link href={`/projects/${id}/boq/import`}>นำเข้า BOQ</Link></Button>
+                )}
               </div>
             )}
           </section>
