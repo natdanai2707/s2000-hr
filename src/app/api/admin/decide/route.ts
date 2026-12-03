@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { supabase } from '@/lib/supabase'
-import { notifyDecision } from '@/lib/line'
+import { notifyDecision, pushLine } from '@/lib/line'
 import { logAudit } from '@/lib/payrollEngine'
 
 // HR/Admin อนุมัติแทนหัวหน้า (ลา / OT / บันทึกงาน) ได้ทุกคน — บันทึกชื่อผู้อนุมัติ + audit ทุกครั้ง
@@ -23,7 +23,20 @@ export async function POST(request: NextRequest) {
   try {
     const now = new Date().toISOString()
     if (type === 'worklog') {
-      if (action !== 'approved') return NextResponse.json({ error: 'บันทึกงานอนุมัติได้อย่างเดียว' }, { status: 400 })
+      if (action === 'rejected') {
+        if (!comment) return NextResponse.json({ error: 'กรุณาระบุเหตุผลที่ไม่อนุมัติ' }, { status: 400 })
+        const { data, error } = await supabase.from('work_logs')
+          .update({ approval_status: 'rejected', rejection_reason: comment, approved_by: approverId, approved_by_name: actor, approved_at: now })
+          .in('id', ids).neq('approval_status', 'approved')
+          .select('id, log_date, task_description, employee:employees(line_user_id)')
+        if (error) throw error
+        // แจ้งพนักงานทาง LINE ให้แก้ไขแล้วส่งใหม่
+        for (const l of (data || []) as unknown as { log_date: string; task_description: string; employee: { line_user_id: string | null } | null }[]) {
+          pushLine(l.employee?.line_user_id, `❌ บันทึกงานวันที่ ${l.log_date} ไม่ได้รับอนุมัติ\n\n📄 ${l.task_description}\n💬 เหตุผล: ${comment}\n\nกรุณาแก้ไขในแอปแล้วส่งใหม่`).catch(() => {})
+        }
+        await logAudit(supabase, 'work_logs', null, 'reject', { ids: (data || []).map(d => d.id), reason: comment }, actor)
+        return NextResponse.json({ ok: true, count: data?.length || 0 })
+      }
       const { data, error } = await supabase.from('work_logs')
         .update({ approval_status: 'approved', approved_by: approverId, approved_by_name: actor, approved_at: now })
         .in('id', ids).neq('approval_status', 'approved').select('id')

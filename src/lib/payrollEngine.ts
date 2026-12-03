@@ -260,7 +260,7 @@ export async function computeRun(
     const inWage = (l: Log) => l.log_date >= run.wage_start && l.log_date <= run.wage_end
     const inExtrasOrBack = (l: Log) => l.log_date >= backFloor && l.log_date <= run.extras_end
 
-    const pend = myLogs.filter(l => !approved(l) && (inWage(l) || (l.log_date >= run.extras_start && l.log_date <= run.extras_end))).length
+    const pend = myLogs.filter(l => l.approval_status !== 'approved' && l.approval_status !== 'rejected' && (inWage(l) || (l.log_date >= run.extras_start && l.log_date <= run.extras_end))).length
     pendingWorkLogs += pend
     if (pend > 0) warnings.push(`บันทึกงานรออนุมัติ ${pend} รายการ (ยังไม่นับเงิน)`)
 

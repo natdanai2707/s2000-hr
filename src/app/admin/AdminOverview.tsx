@@ -33,7 +33,7 @@ export default function AdminOverview({ name }: { name: string }) {
   useEffect(() => {
     const head = { count: 'exact' as const, head: true }
     Promise.all([
-      supabase.from('work_logs').select('id', head).neq('approval_status', 'approved'),
+      supabase.from('work_logs').select('id', head).eq('approval_status', 'pending'),
       supabase.from('leave_requests').select('id', head).eq('status', 'pending'),
       supabase.from('ot_requests').select('id', head).eq('status', 'pending'),
       supabase.from('employees').select('employee_type, bank_account, line_user_id').eq('is_active', true),

@@ -40,7 +40,7 @@ export default function ApprovalsInboxPage() {
       const [l, o, w] = await Promise.all([
         supabase.from('leave_requests').select('id, start_date, end_date, total_days, late_minutes, reason, employee:employees(name), leave_type:leave_types(name, code)').eq('status', 'pending').order('start_date'),
         supabase.from('ot_requests').select('id, request_date, ot_start, ot_end, ot_hours, work_description, employee:employees(name)').eq('status', 'pending').order('request_date'),
-        supabase.from('work_logs').select('id, employee_id, log_date, task_description, hours_spent, ot_hours, daily_allowance, water_allowance, other_income, employee:employees(name, employee_code)').neq('approval_status', 'approved').order('log_date').limit(1000),
+        supabase.from('work_logs').select('id, employee_id, log_date, task_description, hours_spent, ot_hours, daily_allowance, water_allowance, other_income, employee:employees(name, employee_code)').eq('approval_status', 'pending').order('log_date').limit(1000),
       ])
       if (l.error) throw l.error
       if (o.error) throw o.error
@@ -59,8 +59,9 @@ export default function ApprovalsInboxPage() {
   async function decide(type: Tab, ids: string[], action: 'approved' | 'rejected', key: string) {
     let comment = ''
     if (action === 'rejected') {
-      const c = window.prompt('เหตุผลที่ไม่อนุมัติ (พนักงานจะเห็นผลทาง LINE)')
+      const c = window.prompt('เหตุผลที่ไม่อนุมัติ (พนักงานจะได้รับแจ้งทาง LINE)')
       if (c === null) return
+      if (type === 'worklog' && !c.trim()) { setError('กรุณาระบุเหตุผลที่ไม่อนุมัติ'); return }
       comment = c
     }
     setBusy(key)
@@ -147,8 +148,12 @@ export default function ApprovalsInboxPage() {
                             {(l.other_income || 0) > 0 && <span>อื่นๆ {baht(l.other_income)}</span>}
                           </p>
                         </div>
-                        <button onClick={() => decide('worklog', [l.id], 'approved', l.id)} disabled={busy === l.id}
-                          className="min-h-11 px-3 rounded-lg text-sm text-brand-700 bg-brand-50 font-medium shrink-0">อนุมัติ</button>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button onClick={() => decide('worklog', [l.id], 'rejected', l.id)} disabled={busy === l.id}
+                            className="min-h-11 px-3 rounded-lg text-sm text-red-600 border border-red-200 font-medium">ไม่อนุมัติ</button>
+                          <button onClick={() => decide('worklog', [l.id], 'approved', l.id)} disabled={busy === l.id}
+                            className="min-h-11 px-3 rounded-lg text-sm text-brand-700 bg-brand-50 font-medium">อนุมัติ</button>
+                        </div>
                       </li>
                     ))}
                   </ul>
