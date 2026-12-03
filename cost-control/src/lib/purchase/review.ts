@@ -73,7 +73,9 @@ export function reviewExtraction(doc: ExtractedDoc, boq: BoqRef[]): ReviewResult
     const name = `บรรทัด ${i + 1} ${l.description.slice(0, 40)}`
     // ส่วนลดรายบรรทัด: เป็น % หรือเป็นเงินทั้งบรรทัด ราคาที่นับเป็นต้นทุนคือราคาหลังลด
     const gross = l.qty !== null && l.unit_price !== null ? l.qty * l.unit_price : null
-    const lineDisc = Math.abs(l.discount_amount ?? (l.discount_pct !== null && l.discount_pct !== undefined && gross !== null ? (gross * l.discount_pct) / 100 : 0))
+    const amt = Math.abs(l.discount_amount || 0)
+    const pct = Math.abs(l.discount_pct || 0)
+    const lineDisc = amt > 0 ? amt : pct > 0 && gross !== null ? (gross * pct) / 100 : 0
     let price: number | null = null
     if (l.unit_price !== null && l.qty) price = l.unit_price - lineDisc / l.qty
     else if (l.unit_price !== null) price = l.unit_price
@@ -96,7 +98,7 @@ export function reviewExtraction(doc: ExtractedDoc, boq: BoqRef[]): ReviewResult
     issues.push(`ผลรวมรายการ ${formatBaht(sumLines)} แต่ยอดรวมในเอกสารเป็น ${formatBaht(doc.subtotal)} อาจอ่านบางบรรทัดผิดหรือขาด`)
   }
   const subtotal = doc.subtotal ?? (sumComplete ? sumLines : null)
-  const discount = Math.abs(doc.discount ?? 0)
+  const discount = Math.abs(doc.discount || 0)
   const afterDiscount = subtotal !== null ? subtotal - discount : null
   if (afterDiscount !== null && doc.vat !== null && !inclVat && !vatExempt) {
     const exp = (afterDiscount * VAT_RATE_PCT) / 100

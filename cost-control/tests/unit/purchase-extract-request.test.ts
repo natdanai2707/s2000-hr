@@ -11,8 +11,8 @@ const saved = { key: process.env.ANTHROPIC_API_KEY, url: process.env.ANTHROPIC_B
 
 const doc = {
   is_purchase_document: true, supplier_name: 'บจก.เหล็กใต้', document_no: 'PO-001', job_reference: null, project_index: null, document_date: '2026-10-17',
-  has_vat: true, prices_include_vat: false, subtotal: 90000, discount: null, vat: 6300, grand_total: 96300,
-  lines: [{ description: 'H-BEAM 200x200', qty: 10, unit: 'เส้น', unit_price: 9000, discount_pct: null, discount_amount: null, line_total: 90000, boq_index: 0, qty_factor: null, match_note: null }],
+  has_vat: true, prices_include_vat: false, subtotal: 90000, discount: 0, vat: 6300, grand_total: 96300,
+  lines: [{ description: 'H-BEAM 200x200', qty: 10, unit: 'เส้น', unit_price: 9000, discount_pct: 0, discount_amount: 0, line_total: 90000, boq_index: 0, qty_factor: null, match_note: null }],
   warnings: [],
 }
 const message = (text: string, stop = 'end_turn') => ({
@@ -96,3 +96,23 @@ describe('ยังไม่ได้เลือกโครงการ: ห�
     expect(content).toContain('[0] เหล็ก H-BEAM (49.9 kg/m) Size 6 m. | หน่วย kg')
   })
 })
+
+describe('schema ที่ส่งให้ Claude อ่านเอกสาร', () => {
+  it('ช่องที่เป็น null ได้ไม่เกิน 16 ช่อง ตามขีดจำกัดของ API', async () => {
+    const { DocSchema } = await import('@/lib/purchase/extract')
+    const { z } = await import('zod')
+    let unions = 0
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const n = node as Record<string, unknown>
+      if (Array.isArray(n.anyOf) || Array.isArray(n.type)) unions++
+      for (const v of Object.values(n)) {
+        if (Array.isArray(v)) v.forEach(walk)
+        else if (v && typeof v === 'object') walk(v)
+      }
+    }
+    walk(z.toJSONSchema(DocSchema))
+    expect(unions).toBeLessThanOrEqual(16)
+  })
+})
+
