@@ -35,6 +35,7 @@ export default function AdminPage() {
     { icon: '👤', label: 'จัดการพนักงาน & เรท', sub: 'เพิ่ม/แก้พนักงาน ค่าแรง โควต้า', href: '/admin/staff' },
     { icon: '👥', label: 'สรุปทีมวันนี้', sub: 'ใครลา/อยู่ไซต์ไหน', href: '/team' },
     { icon: '🔗', label: 'ผูก Line ID', sub: 'ตั้งค่าแจ้งเตือน LINE พนักงาน/หัวหน้า', href: '/admin/employees' },
+    { icon: '📅', label: 'วันหยุดบริษัท', sub: 'เพิ่ม/แก้วันหยุดประจำปี (OT วันหยุด 3 เท่า)', href: '/admin/holidays' },
     { icon: '📍', label: 'จัดการไซต์งาน', sub: 'พิกัด GPS geofencing', href: '/admin/sites' },
     { icon: '🔒', label: 'รอบ Payroll', sub: 'เปิด/ปิดรอบจ่ายเงิน', href: '/admin/payroll-periods' },
   ]

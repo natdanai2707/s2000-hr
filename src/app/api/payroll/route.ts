@@ -227,9 +227,16 @@ export async function POST(request: NextRequest) {
     // ---------- ตั้งค่า ปกส. / หัวไฟล์ธนาคาร ----------
     if (action === 'settings') {
       const key = body.key
-      if (!['sso', 'payroll', 'bank_file'].includes(key)) return bad('key ไม่ถูกต้อง')
+      if (!['sso', 'payroll', 'bank_file', 'ot'].includes(key)) return bad('key ไม่ถูกต้อง')
       const value = body.value
       if (key === 'sso' && !(Number(value?.rate) > 0 && Number(value?.rate) < 1 && Number(value?.cap) > 0)) return bad('อัตรา/เพดานไม่ถูกต้อง')
+      if (key === 'ot') {
+        const okRate = (n: unknown) => Number(n) >= 1 && Number(n) <= 5
+        if (!okRate(value?.normal) || !okRate(value?.rest_day) || !okRate(value?.holiday)
+          || !Array.isArray(value?.rest_days) || value.rest_days.some((d: unknown) => !Number.isInteger(d) || (d as number) < 0 || (d as number) > 6)) {
+          return bad('ตัวคูณ OT ต้องอยู่ระหว่าง 1–5 และเลือกวันหยุดให้ถูกต้อง')
+        }
+      }
       const { data: before } = await supabase.from('app_settings').select('value').eq('key', key).maybeSingle()
       const { error } = await supabase.from('app_settings').upsert({ key, value, updated_by: actor, updated_at: new Date().toISOString() })
       if (error) throw error

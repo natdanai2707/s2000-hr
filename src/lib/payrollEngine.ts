@@ -1,5 +1,6 @@
 // เครื่องคำนวณรอบเงินเดือน — สูตรตามไฟล์ตารางจ่ายจริงของ S-2000
-//  - OT = ค่าแรงต่อชั่วโมง × 1.5 × ชม. (รายวัน: ค่าแรง/วัน ÷ 8, รายเดือน: เงินเดือน ÷ 30 ÷ 8)
+//  - OT = ค่าแรงต่อชั่วโมง × ตัวคูณตามประเภทวัน × ชม. (รายวัน: ค่าแรง/วัน ÷ 8, รายเดือน: เงินเดือน ÷ 30 ÷ 8)
+//      วันทำงาน 1.5 / วันหยุดประจำสัปดาห์ 2 / วันหยุดนักขัตฤกษ์ (ตาราง holidays) 3 — ตั้งค่าได้ในหน้า admin
 //  - สาย = ค่าแรงต่อชั่วโมง × นาที/60
 //  - ลาเกิน/ขาดงาน (รายเดือน) = เงินเดือน ÷ 30 × วัน  (รายวันได้ค่าแรงตามวันทำงานจริงอยู่แล้ว จึงไม่หักซ้ำ)
 //  - ปกส. = อัตรา × ฐาน สูงสุดตามเพดาน (ค่าเริ่มต้น 5% / 875 ตั้งค่าได้ในหน้า admin)
@@ -84,6 +85,7 @@ export interface PayLine {
   basePay: number
   otHours: number
   otPay: number
+  otHoursByType?: { normal: number; rest_day: number; holiday: number }
   backHours: number            // OT ของบันทึกงานย้อนหลัง (ตกหล่นจากรอบก่อน) — รวมอยู่ใน otHours แล้ว
   allowance: number
   water: number
@@ -120,6 +122,15 @@ export interface RunResult {
 }
 
 export interface SsoSetting { rate: number; cap: number }
+export interface OtSetting { normal: number; rest_day: number; holiday: number; rest_days: number[] }
+export const DEFAULT_OT: OtSetting = { normal: 1.5, rest_day: 2, holiday: 3, rest_days: [0] }
+
+// ประเภทวันของวันที่ (YYYY-MM-DD)
+export function dayType(date: string, holidays: Set<string>, ot: OtSetting): 'normal' | 'rest_day' | 'holiday' {
+  if (holidays.has(date)) return 'holiday'
+  const dow = new Date(date + 'T12:00:00Z').getUTCDay()
+  return ot.rest_days.includes(dow) ? 'rest_day' : 'normal'
+}
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 
@@ -167,7 +178,8 @@ export async function loadSettings(sb: SupabaseClient) {
   const sso = (map.sso as SsoSetting) || { rate: 0.05, cap: 875 }
   const payroll = (map.payroll as { go_live_date?: string }) || {}
   const bank = (map.bank_file as Record<string, string>) || {}
-  return { sso, goLive: payroll.go_live_date || '2026-11-26', bank }
+  const ot = { ...DEFAULT_OT, ...((map.ot as Partial<OtSetting>) || {}) }
+  return { sso, goLive: payroll.go_live_date || '2026-11-26', bank, ot }
 }
 
 // ---------- คำนวณรอบ ----------
@@ -176,7 +188,7 @@ export async function computeRun(
   run: PayrollRun,
   opts: { employeeIds?: string[] } = {}
 ): Promise<RunResult> {
-  const { sso: ssoSet, goLive } = await loadSettings(sb)
+  const { sso: ssoSet, goLive, ot: otSet } = await loadSettings(sb)
   const isDaily = run.employee_type === 'daily'
 
   let empQ = sb.from('employees')
@@ -196,7 +208,7 @@ export async function computeRun(
   const logStart = [backFloor, run.wage_start].sort()[0]
   const logEnd = [run.extras_end, run.wage_end].sort().reverse()[0]
 
-  const [logsRes, leavesRes, pendLeavesRes, adjRes, ovRes] = await Promise.all([
+  const [logsRes, leavesRes, pendLeavesRes, adjRes, ovRes, holRes] = await Promise.all([
     sb.from('work_logs')
       .select('id, employee_id, log_date, ot_hours, daily_allowance, water_allowance, other_income, approval_status, paid_run_id')
       .in('employee_id', ids).gte('log_date', logStart).lte('log_date', logEnd),
@@ -213,7 +225,9 @@ export async function computeRun(
       .in('employee_id', ids).eq('pay_month', run.pay_month).eq('round', run.round).is('voided_at', null)
       .order('created_at'),
     run.id ? sb.from('payroll_overrides').select('employee_id, work_days').eq('run_id', run.id) : Promise.resolve({ data: [], error: null }),
+    sb.from('holidays').select('date').eq('is_active', true).gte('date', logStart).lte('date', logEnd),
   ])
+  const holidaySet = new Set(((holRes.data || []) as { date: string }[]).map(h => h.date))
   if (logsRes.error) throw logsRes.error
   if (leavesRes.error) throw leavesRes.error
   if (adjRes.error) throw adjRes.error
@@ -268,7 +282,9 @@ export async function computeRun(
     const sum = (arr: Log[], k: keyof Log) => arr.reduce((s, l) => s + Number(l[k] || 0), 0)
     const otHours = sum(extraLogs, 'ot_hours')
     const backHours = sum(backLogs, 'ot_hours')
-    const otPay = hourly * 1.5 * otHours
+    const otHoursByType = { normal: 0, rest_day: 0, holiday: 0 }
+    for (const l of extraLogs) otHoursByType[dayType(l.log_date, holidaySet, otSet)] += Number(l.ot_hours || 0)
+    const otPay = hourly * (otSet.normal * otHoursByType.normal + otSet.rest_day * otHoursByType.rest_day + otSet.holiday * otHoursByType.holiday)
     const allowance = sum(extraLogs, 'daily_allowance')
     const water = sum(extraLogs, 'water_allowance')
     const logOtherIncome = sum(extraLogs, 'other_income')
@@ -328,6 +344,7 @@ export async function computeRun(
       basePay: r2(basePay),
       otHours,
       otPay: r2(otPay),
+      otHoursByType,
       backHours,
       allowance,
       water,

@@ -9,7 +9,11 @@ export function SlipCard({ line, title, status, payDate }: { line: PayLine; titl
   const isDaily = line.type === 'daily'
   const income: [string, number, string?][] = [
     [isDaily ? `ค่าแรง ${line.workDays} วัน` : 'เงินเดือน', line.basePay],
-    [`ค่าล่วงเวลา (OT) ${line.otHours} ชม.`, line.otPay, line.backHours ? `รวม OT ตกหล่นจากรอบก่อน ${line.backHours} ชม.` : undefined],
+    [`ค่าล่วงเวลา (OT) ${line.otHours} ชม.`, line.otPay, [
+      line.otHoursByType?.rest_day ? `วันหยุดประจำสัปดาห์ ${line.otHoursByType.rest_day} ชม.` : '',
+      line.otHoursByType?.holiday ? `วันหยุดนักขัตฤกษ์ ${line.otHoursByType.holiday} ชม.` : '',
+      line.backHours ? `รวม OT ตกหล่นจากรอบก่อน ${line.backHours} ชม.` : '',
+    ].filter(Boolean).join(' · ') || undefined],
     ['เบี้ยเลี้ยง', line.allowance],
     ['ค่าน้ำดื่ม', line.water],
     ['ค่าโทรศัพท์', line.phone],
