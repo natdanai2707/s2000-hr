@@ -84,13 +84,13 @@ export default function WorklogApprovePage() {
     try {
       // HR/Admin อนุมัติแทนหัวหน้า (บันทึกชื่อผู้อนุมัติ + ประวัติ)
       if (session?.user?.isAdmin) {
-        const ids = logs.filter(l => l.employee_id === empId && l.approval_status !== 'approved').map(l => l.id)
+        const ids = logs.filter(l => l.employee_id === empId && l.approval_status === 'pending').map(l => l.id)
         const res = await fetch('/api/admin/decide', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'worklog', ids, action: 'approved' }),
         })
         if (!res.ok) throw new Error((await res.json()).error)
-        setLogs(rows => rows.map(r => (r.employee_id === empId ? { ...r, approval_status: 'approved' } : r)))
+        setLogs(rows => rows.map(r => (r.employee_id === empId && r.approval_status === 'pending' ? { ...r, approval_status: 'approved' } : r)))
         return
       }
       const { start, end } = monthRange(month)
@@ -106,7 +106,7 @@ export default function WorklogApprovePage() {
         .lte('log_date', end)
         .eq('approval_status', 'pending')
       if (e) throw e
-      setLogs(rows => rows.map(r => (r.employee_id === empId ? { ...r, approval_status: 'approved' } : r)))
+      setLogs(rows => rows.map(r => (r.employee_id === empId && r.approval_status === 'pending' ? { ...r, approval_status: 'approved' } : r)))
     } catch (err) {
       console.error('approve all error:', err)
       setError('อนุมัติไม่สำเร็จ กรุณาลองใหม่')
@@ -127,7 +127,7 @@ export default function WorklogApprovePage() {
     }
     byEmp[l.employee_id].logs.push(l)
   }
-  const totalPending = logs.filter(l => l.approval_status !== 'approved').length
+  const totalPending = logs.filter(l => l.approval_status === 'pending').length
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -157,7 +157,7 @@ export default function WorklogApprovePage() {
           <EmptyState icon="📋" title="ไม่มีบันทึกงานในเดือนนี้" hint="เลือกเดือนอื่น หรือรอลูกทีมกรอกบันทึกงาน" />
         ) : (
           Object.entries(byEmp).map(([empId, g]) => {
-            const pending = g.logs.filter(l => l.approval_status !== 'approved').length
+            const pending = g.logs.filter(l => l.approval_status === 'pending').length
             return (
               <div key={empId} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-50">
@@ -185,7 +185,7 @@ export default function WorklogApprovePage() {
                         </div>
                       </div>
                       <span className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${l.approval_status === 'approved' ? 'bg-[var(--color-approved-bg)] text-[var(--color-approved-fg)]' : 'bg-[var(--color-pending-bg)] text-[var(--color-pending-fg)]'}`}>
-                        {l.approval_status === 'approved' ? '✓' : 'รอ'}
+                        {l.approval_status === 'approved' ? '✓' : l.approval_status === 'rejected' ? 'ไม่อนุมัติ' : 'รอ'}
                       </span>
                     </div>
                   ))}

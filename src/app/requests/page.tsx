@@ -68,7 +68,7 @@ export default function RequestsPage() {
   const statuses = [
     ...leaves.map(l => l.status),
     ...otRequests.map(o => o.status),
-    ...workLogs.map(w => (w.approval_status === 'approved' ? 'approved' : 'pending')),
+    ...workLogs.map(w => (w.approval_status === 'approved' || w.approval_status === 'rejected' ? w.approval_status : 'pending')),
   ]
   const count = (st: string) => statuses.filter(x => x === st).length
   const monthLabel = new Date(filterMonth + '-15T12:00:00Z').toLocaleDateString('th-TH', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -160,7 +160,8 @@ export default function RequestsPage() {
               <Row key={log.id} icon="briefcase" tint="bg-blue-50 text-blue-700"
                 title={log.task_description || 'บันทึกงาน'}
                 sub={`${log.log_date}${log.project ? ` · ${log.project.project_name}` : ''}${log.hours_spent > 0 ? ` · ${log.hours_spent} ชม.` : ''}${log.ot_hours > 0 ? ` · OT ${log.ot_hours} ชม.` : ''}`}
-                right={<StatusChip status={log.approval_status === 'approved' ? 'approved' : 'pending'} />}
+                extra={log.approval_status === 'rejected' && log.rejection_reason ? `ไม่อนุมัติ: ${log.rejection_reason}` : undefined}
+                right={<StatusChip status={log.approval_status === 'approved' || log.approval_status === 'rejected' ? log.approval_status : 'pending'} />}
                 onClick={() => router.push('/worklog/new')} />
             ))}
           </ul>

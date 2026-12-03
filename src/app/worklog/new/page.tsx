@@ -389,10 +389,13 @@ export default function WorkLogPage() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium text-gray-800 text-sm">{log.task_description}</p>
-                          <span className={`text-[11px] px-2 py-0.5 rounded-full ${log.approval_status === 'approved' ? 'bg-[var(--color-approved-bg)] text-[var(--color-approved-fg)]' : 'bg-[var(--color-pending-bg)] text-[var(--color-pending-fg)]'}`}>
-                            {log.approval_status === 'approved' ? '✓ หัวหน้าอนุมัติแล้ว' : 'รอหัวหน้าอนุมัติ'}
+                          <span className={`text-[11px] px-2 py-0.5 rounded-full ${log.approval_status === 'approved' ? 'bg-[var(--color-approved-bg)] text-[var(--color-approved-fg)]' : log.approval_status === 'rejected' ? 'bg-[var(--color-rejected-bg)] text-[var(--color-rejected-fg)]' : 'bg-[var(--color-pending-bg)] text-[var(--color-pending-fg)]'}`}>
+                            {log.approval_status === 'approved' ? '✓ หัวหน้าอนุมัติแล้ว' : log.approval_status === 'rejected' ? 'ไม่อนุมัติ · แก้ไขแล้วส่งใหม่' : 'รอหัวหน้าอนุมัติ'}
                           </span>
                         </div>
+                        {log.approval_status === 'rejected' && log.rejection_reason && (
+                          <p className="text-xs text-red-600 mt-0.5">เหตุผล: {log.rejection_reason}</p>
+                        )}
                         {log.site_location && (
                           <p className="text-xs text-gray-500 mt-0.5">📍 {log.site_location}</p>
                         )}
