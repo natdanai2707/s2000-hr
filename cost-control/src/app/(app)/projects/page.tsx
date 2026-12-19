@@ -6,26 +6,37 @@ import { Button } from '@/components/ui/button'
 import { formatThaiDate } from '@/lib/date'
 import { CloseoutTags } from '@/components/app/closeout-tags'
 import { FINISHED_STATUSES, closeoutWarnings, isFinished, type CloseoutFigures } from '@/lib/closeout'
+import { SORTS, parseSort, sortProjects, type SortKey } from '@/lib/project/sort'
+import { cn } from '@/lib/utils'
 
-type Row = { id: string; code: string; name: string; customer_name: string | null; status: string; contract_value: number; planned_end_date: string | null; branches: unknown }
+type Row = { id: string; code: string; name: string; customer_name: string | null; status: string; contract_value: number; start_date: string | null; planned_end_date: string | null; created_at: string; branches: unknown }
 
-export default async function ProjectsPage() {
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ sort?: string; dir?: string }> }) {
+  const params = await searchParams
+  const sort = parseSort(params.sort, params.dir)
   const supabase = await createClient()
   const [user, { data: projects }, { data: recv }] = await Promise.all([
     requireUser(),
     supabase
       .from('projects')
-      .select('id, code, name, customer_name, status, contract_value, planned_end_date, branches(name)')
+      .select('id, code, name, customer_name, status, contract_value, start_date, planned_end_date, created_at, branches(name)')
       .order('created_at', { ascending: false }),
     supabase.from('v_project_receivables').select('*').in('status', FINISHED_STATUSES),
   ])
   const figures = new Map(((recv ?? []) as (CloseoutFigures & { project_id: string })[]).map(r => [r.project_id, r]))
   // แยกกลุ่ม: กำลังดำเนินการ (รวมร่าง) แล้วตามด้วยงานเสร็จแล้ว ป้ายเตือนบอกว่ายังขาดส่งงาน วางบิล หรือรับเงิน
-  const rows = (projects ?? []) as Row[]
+  const rows = sortProjects((projects ?? []) as Row[], sort.key, sort.dir)
   const groups = [
     { title: 'กำลังดำเนินการ', items: rows.filter(p => !isFinished(p.status)) },
     { title: 'งานเสร็จแล้ว', items: rows.filter(p => isFinished(p.status)) },
   ].filter(g => g.items.length > 0)
+  // กดปุ่มเรียงที่เลือกอยู่ซ้ำเพื่อสลับมากไปน้อย / น้อยไปมาก
+  const sortHref = (key: SortKey) => {
+    const def = SORTS.find(x => x.key === key)!.defaultDir
+    const dir = key === sort.key ? (sort.dir === 'asc' ? 'desc' : 'asc') : def
+    if (key === 'recent' && dir === 'desc') return '/projects'
+    return `/projects?sort=${key}${dir === def ? '' : `&dir=${dir}`}`
+  }
   const canCreate = ['management', 'admin', 'project_manager'].includes(user.profile.role)
 
   return (
@@ -35,6 +46,27 @@ export default async function ProjectsPage() {
         <EmptyState title="ยังไม่มีโครงการ" />
       ) : (
         <div className="space-y-6">
+          <nav aria-label="เรียงโครงการ" className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">เรียงตาม</span>
+            {SORTS.map(s => {
+              const active = s.key === sort.key
+              return (
+                <Link
+                  key={s.key}
+                  href={sortHref(s.key)}
+                  aria-current={active ? 'true' : undefined}
+                  title={active ? 'กดอีกครั้งเพื่อสลับลำดับ' : undefined}
+                  className={cn(
+                    'inline-flex h-9 items-center gap-1 rounded-full border px-3 text-sm',
+                    active ? 'border-foreground bg-foreground font-semibold text-background' : 'border-border bg-card text-foreground/80 hover:bg-muted/60',
+                  )}
+                >
+                  {s.label}
+                  {active && <span aria-label={sort.dir === 'asc' ? 'น้อยไปมาก' : 'มากไปน้อย'}>{sort.dir === 'asc' ? '↑' : '↓'}</span>}
+                </Link>
+              )
+            })}
+          </nav>
           {groups.map(g => (
             <section key={g.title}>
               <h2 className="mb-2">{g.title} <span className="text-sm font-normal text-muted-foreground">{g.items.length} โครงการ</span></h2>
@@ -55,6 +87,10 @@ export default async function ProjectsPage() {
                     <div className="mt-2 flex justify-between text-sm">
                       <span className="text-muted-foreground">มูลค่าสัญญา</span>
                       <Money value={p.contract_value} className="font-medium" />
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">วันที่เริ่ม</span>
+                      <span>{p.start_date ? formatThaiDate(p.start_date) : '-'}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">กำหนดเสร็จ</span>
