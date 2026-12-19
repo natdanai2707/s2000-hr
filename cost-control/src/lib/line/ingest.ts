@@ -74,8 +74,10 @@ function allowed(e: LineEvent): boolean {
 }
 
 // บันทึก event จากไลน์: ข้อความ รูป และไฟล์ PDF เข้ากล่องรับเอกสาร บอทเข้าหรือออกจากกลุ่ม บันทึกชื่อกลุ่ม
-export async function ingestLineEvents(db: SupabaseClient, events: LineEvent[]): Promise<void> {
+// คืน id ของแถวไฟล์ที่เก็บได้ เพื่ออ่านหัวเอกสารต่อ
+export async function ingestLineEvents(db: SupabaseClient, events: LineEvent[]): Promise<string[]> {
   const names = new Map<string, string | null>()
+  const stored: string[] = []
   for (const e of events) {
     try {
       if (!allowed(e)) continue
@@ -122,10 +124,12 @@ export async function ingestLineEvents(db: SupabaseClient, events: LineEvent[]):
         const { data: g } = await db.from('line_groups').select('group_id').eq('group_id', gid).maybeSingle()
         if (!g) await db.from('line_groups').upsert({ group_id: gid, name: await groupName(gid) })
       }
-      const { error } = await db.from('line_messages').upsert(row, { onConflict: 'message_id', ignoreDuplicates: true })
+      const { data: inserted, error } = await db.from('line_messages').upsert(row, { onConflict: 'message_id', ignoreDuplicates: true }).select('id')
       if (error) console.error('line ingest insert failed', error.message)
+      else if (row.file_path) stored.push(...(inserted ?? []).map(r => r.id as string))
     } catch (err) {
       console.error('line ingest failed', (err as Error).message)
     }
   }
+  return stored
 }
