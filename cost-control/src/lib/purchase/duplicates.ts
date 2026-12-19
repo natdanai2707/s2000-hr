@@ -11,7 +11,8 @@ export interface DuplicatePurchase {
   document_no: string | null
   total_amount: number
   created_at: string
-  reason: 'document_no' | 'same_total'
+  // document_no = เลขที่เอกสารตรงกัน, document_similar = เลขชุดเดียวกัน, same_total = ยอดตรงกัน, same_items = รายการ BOQ ชุดเดียวกัน
+  reason: 'document_no' | 'document_similar' | 'same_total' | 'same_items'
   status: string
   project_id: string
   requested_by: string | null
@@ -35,7 +36,8 @@ const norm = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/
 type Row = {
   id: string
   pr_no: string
-  document_no: string | null
+  document_no?: string | null
+  note: string | null
   total_amount: number | string
   created_at: string
   status: string
@@ -45,18 +47,70 @@ type Row = {
   purchase_request_items: { supplier_name: string | null; boq_item_id: string; description: string; qty: number | string; unit: string | null; unit_price: number | string; qty_factor: number | string | null }[] | null
 }
 
+/** เลขชุดยาวที่สุดในเลขที่เอกสาร (อย่างน้อย 5 หลัก) ใช้จับคู่ "PB6910108" กับ "6910108" หรือ "PO-6910108 Rev.1" */
+export function documentDigits(no: string | null | undefined): string | null {
+  const runs = (no ?? '').match(/\d+/g) ?? []
+  const best = runs.reduce((a, b) => (b.length > a.length ? b : a), '')
+  return best.length >= 5 ? best : null
+}
+
+/**
+ * สัดส่วนรายการ BOQ ที่ตรงกันของสองใบ (เทียบกับใบที่มีรายการมากกว่า) 1 = รายการ BOQ ชุดเดียวกันทั้งหมด
+ * ฉบับแก้ไขที่ตัดหรือเพิ่มบางบรรทัดยังได้ค่าสูง ส่วนการซื้อรอบใหม่ที่มีของซ้ำบางตัวได้ค่าต่ำ
+ */
+export function itemOverlap(a: string[], b: string[]): number {
+  const A = new Set(a)
+  const B = new Set(b)
+  if (!A.size || !B.size) return 0
+  let shared = 0
+  for (const x of A) if (B.has(x)) shared++
+  return shared / Math.max(A.size, B.size)
+}
+
+// เกณฑ์ใบที่รายการ BOQ ตรงกันจนน่าจะเป็นฉบับแก้ไข เอกสารที่ระบุว่าเป็นฉบับแก้ไขใช้เกณฑ์ต่ำลง
+const OVERLAP_MIN = 0.75
+const OVERLAP_MIN_REVISED = 0.5
+
+/** เอกสารบอกว่าเป็นฉบับแก้ไขหรือไม่ จากข้อสังเกตที่ Claude อ่านได้ */
+export function looksRevised(texts: (string | null | undefined)[]): boolean {
+  return texts.some(t => /revis|rev\.\s*\d|ฉบับแก้|แก้ไข\s*po|ขออนุญาตแก้ไข|ฉบับที่\s*[2-9]/i.test(t ?? ''))
+}
+
+const missingColumn = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === 'PGRST204' || e.code === '42703' || /column|schema cache/i.test(e.message ?? ''))
+
 // ใช้ client ที่เห็นทุกโครงการ (service role) เพราะใบซ้ำอาจถูกบันทึกไว้คนละโครงการที่ผู้ใช้มองไม่เห็น
 export async function findDuplicatePurchases(
   db: SupabaseClient,
-  input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null }
+  input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null; boq_item_ids?: string[]; revised_hint?: boolean }
 ): Promise<DuplicatePurchase[]> {
-  const select = 'id, pr_no, document_no, total_amount, created_at, status, project_id, requested_by, projects(code), purchase_request_items(supplier_name, boq_item_id, description, qty, unit, unit_price, qty_factor)'
+  const items = 'purchase_request_items(supplier_name, boq_item_id, description, qty, unit, unit_price, qty_factor)'
+  const base = `id, pr_no, total_amount, created_at, status, project_id, requested_by, note, projects(code), ${items}`
+  // ฐานข้อมูลที่ยังไม่ได้รัน migration เลขที่เอกสาร ยังหาจากหมายเหตุและรายการได้
+  let hasDocCols = true
+  {
+    const { error } = await db.from('purchase_requests').select('document_no, document_key').limit(1)
+    if (missingColumn(error)) hasDocCols = false
+  }
+  const select = hasDocCols ? `${base}, document_no` : base
   const key = documentKey(input.document_no)
+  const digits = documentDigits(input.document_no)
   const since = new Date(Date.now() - 90 * 86400000).toISOString()
-  const [byDoc, byTotal] = await Promise.all([
-    key
-      ? db.from('purchase_requests').select(select).eq('document_key', key).neq('status', 'cancelled').limit(5)
-      : Promise.resolve({ data: [] as Row[] }),
+  const itemSince = new Date(Date.now() - 180 * 86400000).toISOString()
+  const none = Promise.resolve({ data: [] as Row[] })
+  const boqIds = [...new Set(input.boq_item_ids ?? [])].filter(Boolean)
+
+  const [byDoc, byDigits, byTotal, byItemRefs] = await Promise.all([
+    key && hasDocCols ? db.from('purchase_requests').select(select).eq('document_key', key).neq('status', 'cancelled').limit(5) : none,
+    // เลขชุดเดียวกันแม้ตัวอักษรนำหน้าหรือคำต่อท้ายต่างกัน รวมใบเก่าที่เลขเอกสารไปอยู่ในหมายเหตุ
+    digits
+      ? db
+          .from('purchase_requests')
+          .select(select)
+          .or(hasDocCols ? `document_key.like.*${digits}*,note.ilike.*${digits}*` : `note.ilike.*${digits}*`)
+          .neq('status', 'cancelled')
+          .limit(5)
+      : none,
     input.total > 0
       ? db
           .from('purchase_requests')
@@ -67,15 +121,25 @@ export async function findDuplicatePurchases(
           .gte('total_amount', input.total - 0.5)
           .lte('total_amount', input.total + 0.5)
           .limit(10)
-      : Promise.resolve({ data: [] as Row[] }),
+      : none,
+    boqIds.length
+      ? db.from('purchase_request_items').select('pr_id').in('boq_item_id', boqIds).gte('created_at', itemSince).limit(300)
+      : Promise.resolve({ data: [] as { pr_id: string }[] }),
   ])
+
+  // ใบในโครงการเดียวกันที่ใช้รายการ BOQ ชุดเดียวกัน (ฉบับแก้ไขที่ยอดเปลี่ยนและเลขเอกสารไม่ตรง)
+  const refIds = [...new Set(((byItemRefs.data ?? []) as { pr_id: string }[]).map(r => r.pr_id))].slice(0, 60)
+  const byItems = refIds.length
+    ? await db.from('purchase_requests').select(select).in('id', refIds).eq('project_id', input.project_id).neq('status', 'cancelled')
+    : { data: [] as Row[] }
+
   const out = new Map<string, DuplicatePurchase>()
   const toDup = (r: Row, reason: DuplicatePurchase['reason']): DuplicatePurchase => ({
     id: r.id,
     pr_no: r.pr_no,
     project_code: r.projects?.code ?? '',
     supplier_name: r.purchase_request_items?.find(i => i.supplier_name)?.supplier_name ?? null,
-    document_no: r.document_no,
+    document_no: r.document_no ?? null,
     total_amount: Number(r.total_amount),
     created_at: r.created_at,
     reason,
@@ -93,13 +157,28 @@ export async function findDuplicatePurchases(
     replace: null,
     replace_block: null,
   })
-  for (const r of (byDoc.data ?? []) as unknown as Row[]) out.set(r.id, toDup(r, 'document_no'))
   const sup = norm(input.supplier_name)
+  const sameSupplier = (d: DuplicatePurchase) => !sup || !d.supplier_name || norm(d.supplier_name) === sup
+
+  for (const r of (byDoc.data ?? []) as unknown as Row[]) out.set(r.id, toDup(r, 'document_no'))
+  for (const r of (byDigits.data ?? []) as unknown as Row[]) {
+    if (out.has(r.id)) continue
+    const d = toDup(r, 'document_similar')
+    // เลขชุดตรงกันแต่คนละผู้ขาย อาจเป็นเลขบังเอิญซ้ำ ไม่นับ
+    if (sameSupplier(d)) out.set(r.id, d)
+  }
   for (const r of (byTotal.data ?? []) as unknown as Row[]) {
     if (out.has(r.id)) continue
     const d = toDup(r, 'same_total')
     // ยอดเท่ากันในโครงการเดียวกัน นับว่าอาจซ้ำเมื่อผู้ขายเดียวกัน หรือฝั่งใดฝั่งหนึ่งไม่ได้ระบุผู้ขาย
-    if (!sup || !d.supplier_name || norm(d.supplier_name) === sup) out.set(r.id, d)
+    if (sameSupplier(d)) out.set(r.id, d)
+  }
+  const minOverlap = input.revised_hint ? OVERLAP_MIN_REVISED : OVERLAP_MIN
+  for (const r of (byItems.data ?? []) as unknown as Row[]) {
+    if (out.has(r.id)) continue
+    const d = toDup(r, 'same_items')
+    if (!sameSupplier(d)) continue
+    if (itemOverlap(d.items.map(i => i.boq_item_id), boqIds) >= minOverlap) out.set(r.id, d)
   }
   const list = [...out.values()]
   await Promise.all(list.map(async d => Object.assign(d, await replaceability(db, d.id, d.status))))

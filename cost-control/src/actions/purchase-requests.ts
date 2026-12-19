@@ -80,7 +80,7 @@ async function applyReplacePermission<T extends Replaceable>(list: T[], user: Cu
 }
 
 // เตือนใบซ้ำตั้งแต่อ่านเอกสารเสร็จ ก่อนผู้ใช้เสียเวลาตรวจรายการ
-export async function checkPurchaseDuplicates(input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null }): Promise<ActionResult<DuplicatePurchase[]>> {
+export async function checkPurchaseDuplicates(input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null; boq_item_ids?: string[]; revised_hint?: boolean }): Promise<ActionResult<DuplicatePurchase[]>> {
   const user = await requireUser()
   if (!input.project_id) return { ok: true, data: [] }
   try {
@@ -152,6 +152,7 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
       document_no: payload.document_no ?? null,
       total: payloadTotal(payload.lines),
       supplier_name: payload.lines.find(l => l.supplier_name)?.supplier_name ?? null,
+      boq_item_ids: payload.lines.map(l => l.boq_item_id),
     })
     if (duplicates.length) {
       return { ok: false, error: `พบรายการที่อาจบันทึกซ้ำ ${duplicates.map(d => d.pr_no).join(', ')} ตรวจแล้วเลือกวิธีบันทึกก่อน`, duplicates: await applyReplacePermission(duplicates, user, supabase) }

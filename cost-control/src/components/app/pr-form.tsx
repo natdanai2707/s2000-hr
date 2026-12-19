@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOnline } from '@/lib/hooks/use-online'
 import { useRouter } from 'next/navigation'
 import { submitPurchaseRequest, checkPurchaseDuplicates, type PrLinePayload, type QueuedPrPayload } from '@/actions/purchase-requests'
-import type { DuplicatePurchase } from '@/lib/purchase/duplicates'
+import { looksRevised, type DuplicatePurchase } from '@/lib/purchase/duplicates'
 import Link from 'next/link'
 import { evaluateLine, routePurchaseRequest } from '@/lib/pr/routing'
 import { enqueue, newClientRef } from '@/lib/offline/queue'
@@ -321,6 +321,8 @@ export function PrForm({
       document_no: initialDocument.document_no,
       total: routing.total,
       supplier_name: lines.find(l => l.supplier_name)?.supplier_name || initialDocument.supplier_name,
+      boq_item_ids: lines.map(l => l.boq_item_id).filter(Boolean),
+      revised_hint: looksRevised([...initialDocument.notes, ...initialDocument.issues, ...initialDocument.warnings, initialDocument.document_no]),
     }).then(res => {
       if (res.ok && res.data.length) showDupes(res.data)
     })
