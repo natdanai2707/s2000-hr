@@ -2,12 +2,12 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { requireUser, loadSettings } from '@/lib/auth'
+import { requireUser, loadSettings, type CurrentUser } from '@/lib/auth'
 import { usesDirectPurchase } from '@/lib/types'
 import { notify, approverIdsFor } from '@/lib/notifications'
 import { formatBaht } from '@/lib/format'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { documentKey, findDuplicatePurchases, type DuplicatePurchase } from '@/lib/purchase/duplicates'
+import { documentKey, findDuplicatePurchases, replaceability, PRE_APPROVAL_STATUSES, type DuplicatePurchase } from '@/lib/purchase/duplicates'
 import { fail, type ActionResult } from './types'
 
 export interface PrLinePayload {
@@ -37,6 +37,8 @@ export interface QueuedPrPayload {
   document_no?: string | null
   // ผู้ใช้เห็นคำเตือนใบซ้ำแล้วและยืนยันว่าไม่ใช่ใบเดียวกัน
   confirm_duplicate?: boolean
+  // บันทึกเป็นฉบับแก้ไขแทนใบเดิม: ยกเลิกใบเดิม (ถ้าบันทึกซื้อตรง ถอนต้นทุนด้วย) แล้วบันทึกใบนี้
+  replaces_pr_id?: string | null
   lines: PrLinePayload[]
 }
 
@@ -48,15 +50,74 @@ function payloadTotal(lines: PrLinePayload[]): number {
   return Math.round(lines.reduce((n, l) => n + l.qty * l.unit_price, 0) * 100) / 100
 }
 
+const MANAGERS = ['management', 'admin']
+
+type Replaceable = Pick<DuplicatePurchase, 'replace' | 'replace_block' | 'project_id' | 'requested_by'>
+
+// ตัดสิทธิ์ตามผู้ใช้: ยกเลิกรายการซื้อตรงได้เฉพาะฝ่ายบริหาร ยกเลิกใบที่ยังไม่อนุมัติได้เฉพาะผู้ขอซื้อหรือผู้ดูแลโครงการ (ตาม RLS)
+async function applyReplacePermission<T extends Replaceable>(list: T[], user: CurrentUser, supabase: Awaited<ReturnType<typeof createClient>>): Promise<T[]> {
+  const manager = MANAGERS.includes(user.profile.role)
+  const canManage = new Map<string, boolean>()
+  for (const d of list) {
+    if (d.replace === 'void' && !manager) {
+      d.replace = null
+      d.replace_block = 'เฉพาะฝ่ายบริหารที่ยกเลิกรายการซื้อตรงได้'
+    }
+    if (d.replace === 'cancel' && !manager && d.requested_by !== user.id) {
+      let ok = canManage.get(d.project_id)
+      if (ok === undefined) {
+        const { data } = await supabase.rpc('can_manage_project', { p_project_id: d.project_id })
+        ok = data === true
+        canManage.set(d.project_id, ok)
+      }
+      if (!ok) {
+        d.replace = null
+        d.replace_block = 'ยกเลิกใบเดิมได้เฉพาะผู้ขอซื้อหรือผู้จัดการโครงการ'
+      }
+    }
+  }
+  return list
+}
+
 // เตือนใบซ้ำตั้งแต่อ่านเอกสารเสร็จ ก่อนผู้ใช้เสียเวลาตรวจรายการ
 export async function checkPurchaseDuplicates(input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null }): Promise<ActionResult<DuplicatePurchase[]>> {
-  await requireUser()
+  const user = await requireUser()
   if (!input.project_id) return { ok: true, data: [] }
   try {
-    return { ok: true, data: await findDuplicatePurchases(createAdminClient(), input) }
+    const list = await findDuplicatePurchases(createAdminClient(), input)
+    return { ok: true, data: await applyReplacePermission(list, user, await createClient()) }
   } catch (e) {
     return fail(e)
   }
+}
+
+// ยกเลิกใบเดิมก่อนบันทึกฉบับแก้ไข ใบเดิมที่ยกเลิกไปแล้ว (เช่นกดบันทึกซ้ำหลังล้มกลางทาง) ถือว่าเสร็จแล้ว
+async function retireReplacedPurchase(
+  user: CurrentUser,
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  prId: string,
+  newPrNo: string
+): Promise<ActionResult<{ pr_no: string; project_id: string }>> {
+  const { data: old } = await supabase.from('purchase_requests').select('id, pr_no, status, project_id, requested_by').eq('id', prId).maybeSingle()
+  if (!old) return fail('ไม่พบใบเดิมที่จะบันทึกแทน')
+  if (old.status === 'cancelled') return { ok: true, data: { pr_no: old.pr_no, project_id: old.project_id } }
+  const [r] = await applyReplacePermission([{ ...(await replaceability(createAdminClient(), old.id, old.status)), project_id: old.project_id, requested_by: old.requested_by }], user, supabase)
+  if (!r.replace) return fail(`บันทึกแทน ${old.pr_no} ไม่ได้: ${r.replace_block ?? 'ใบเดิมยกเลิกไม่ได้'}`)
+  if (r.replace === 'void') {
+    const { error } = await supabase.rpc('void_direct_purchase', { p_pr_id: old.id, p_reason: `แทนด้วยฉบับแก้ไข ${newPrNo}` })
+    if (error) return fail(error)
+  } else {
+    const { data: done, error } = await supabase
+      .from('purchase_requests')
+      .update({ status: 'cancelled' })
+      .eq('id', old.id)
+      .in('status', PRE_APPROVAL_STATUSES)
+      .select('id')
+    if (error) return fail(error)
+    if (!done?.length) return fail(`ยกเลิกใบเดิม ${old.pr_no} ไม่สำเร็จ`)
+  }
+  revalidatePath(`/pr/${old.id}`)
+  return { ok: true, data: { pr_no: old.pr_no, project_id: old.project_id } }
 }
 
 // สร้าง PR + รายการ แล้วส่งอนุมัติทันที (routing คำนวณที่ DB) idempotent ด้วย client_ref
@@ -84,7 +145,8 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
   }
 
   // กันบันทึกซ้ำ: เลขที่เอกสารเดียวกัน หรือโครงการ ผู้ขาย ยอดเดียวกัน ต้องให้ผู้ใช้ยืนยันก่อน
-  if (!payload.confirm_duplicate) {
+  // เลือกบันทึกแทนใบเดิมแล้ว ถือว่าผู้ใช้เห็นรายการที่อาจซ้ำทั้งหมดแล้ว
+  if (!payload.confirm_duplicate && !payload.replaces_pr_id) {
     const duplicates = await findDuplicatePurchases(createAdminClient(), {
       project_id: payload.project_id,
       document_no: payload.document_no ?? null,
@@ -92,12 +154,26 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
       supplier_name: payload.lines.find(l => l.supplier_name)?.supplier_name ?? null,
     })
     if (duplicates.length) {
-      return { ok: false, error: `พบรายการที่อาจบันทึกซ้ำ ${duplicates.map(d => d.pr_no).join(', ')} ตรวจแล้วติ๊กยืนยันก่อนบันทึก`, duplicates }
+      return { ok: false, error: `พบรายการที่อาจบันทึกซ้ำ ${duplicates.map(d => d.pr_no).join(', ')} ตรวจแล้วเลือกวิธีบันทึกก่อน`, duplicates: await applyReplacePermission(duplicates, user, supabase) }
     }
   }
 
   const { data: prNo, error: noErr } = await supabase.rpc('next_document_no', { p_type: 'PR' })
   if (noErr) return fail(noErr)
+
+  // ยกเลิกใบเดิมก่อน เพื่อให้ปริมาณที่สั่งไปแล้วของใบเดิมไม่ถูกนับซ้ำตอนตรวจเกิน BOQ ของฉบับแก้ไข
+  // ถ้าบันทึกฉบับแก้ไขล้มหลังจากนี้ ข้อมูลยังอยู่ในฟอร์ม กดบันทึกอีกครั้งได้ (ใบเดิมที่ยกเลิกแล้วข้ามไป)
+  let replaced: { pr_no: string; project_id: string } | null = null
+  if (payload.replaces_pr_id) {
+    const r = await retireReplacedPurchase(user, supabase, payload.replaces_pr_id, prNo as string)
+    if (!r.ok) return fail(r.error)
+    replaced = r.data
+  }
+  const revisionNote = replaced ? `ฉบับแก้ไขแทน ${replaced.pr_no}` : null
+  const partial = (msg: unknown): SubmitPrResult => {
+    const f = fail(msg)
+    return replaced ? fail(`ยกเลิกใบเดิม ${replaced.pr_no} แล้ว แต่บันทึกฉบับแก้ไขไม่สำเร็จ: ${f.error} กดบันทึกอีกครั้ง`) : f
+  }
 
   const base = {
     pr_no: prNo as string,
@@ -105,7 +181,7 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
     requested_by: user.id,
     status: 'draft',
     needed_by_date: payload.needed_by_date || null,
-    note: payload.note || null,
+    note: [revisionNote, payload.note].filter(Boolean).join(' · ') || null,
     client_ref: payload.client_ref || null,
     // รับเฉพาะไฟล์ใต้โฟลเดอร์ของโครงการนี้
     attachment_path: payload.attachment_path?.startsWith(`projects/${payload.project_id}/purchases/`) ? payload.attachment_path : null,
@@ -124,7 +200,7 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
     const note = [base.note, extra.vat_exempt ? 'ไม่มี VAT' : null, extra.document_no ? `เลขที่เอกสาร ${extra.document_no}` : null].filter(Boolean).join(' · ') || null
     ;({ data: pr, error: prErr } = await supabase.from('purchase_requests').insert({ ...base, note }).select('id, pr_no').single())
   }
-  if (prErr || !pr) return fail(prErr)
+  if (prErr || !pr) return partial(prErr)
 
   const { error: itemErr } = await supabase.from('purchase_request_items').insert(
     payload.lines.map(l => ({
@@ -143,13 +219,13 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
   )
   if (itemErr) {
     await supabase.from('purchase_requests').delete().eq('id', pr.id)
-    return fail(itemErr)
+    return partial(itemErr)
   }
 
   const { data: status, error: subErr } = await supabase.rpc('submit_purchase_request', { p_pr_id: pr.id })
   if (subErr) {
     await supabase.from('purchase_requests').delete().eq('id', pr.id)
-    return fail(subErr)
+    return partial(subErr)
   }
 
   // โหมดบันทึกซื้อตรง: อนุมัติ ออกใบสั่งซื้อ และรับของให้ในขั้นตอนเดียว ไม่ต้องแจ้งผู้อนุมัติ
@@ -159,11 +235,12 @@ export async function submitPurchaseRequest(payload: QueuedPrPayload): Promise<S
       // RLS ลบได้เฉพาะใบร่าง ถอยสถานะกลับเป็นร่างก่อนลบ ไม่ให้เหลือใบค้างรออนุมัติ
       await supabase.from('purchase_requests').update({ status: 'draft' }).eq('id', pr.id)
       await supabase.from('purchase_requests').delete().eq('id', pr.id)
-      return fail(directErr)
+      return partial(directErr)
     }
     revalidatePath('/pr')
     revalidatePath('/')
     revalidatePath(`/projects/${payload.project_id}`)
+    if (replaced && replaced.project_id !== payload.project_id) revalidatePath(`/projects/${replaced.project_id}`)
     return { ok: true, data: { id: pr.id, pr_no: pr.pr_no, status: 'approved' } }
   }
 
