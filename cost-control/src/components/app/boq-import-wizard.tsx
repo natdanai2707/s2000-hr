@@ -27,17 +27,22 @@ export function BoqImportWizard({
   initialType,
   currentContract,
   initialFile,
+  suggestedSetLabel = 'งานเพิ่ม 1',
 }: {
   projectId: string
   hasConfirmed: boolean
   initialType: BoqVersionType
   currentContract: number
   initialFile?: File | null
+  // ชื่อชุดถัดไปสำหรับ BOQ งานเพิ่ม เช่น "งานเพิ่ม 2"
+  suggestedSetLabel?: string
 }) {
   const router = useRouter()
   const [type, setType] = useState<BoqVersionType>(initialType)
   const [markup, setMarkup] = useState('0')
   const [note, setNote] = useState('')
+  // เพิ่ม BOQ ชุดใหม่ในงานเดิม: ชื่อชุดนำหน้าหมวดจากไฟล์นี้ เว้นว่าง = แก้ BOQ เดิม (VO) ไม่แยกชุด
+  const [setLabel, setSetLabel] = useState(suggestedSetLabel)
   const [preview, setPreview] = useState<UploadPreviewResult | null>(null)
   const [mappings, setMappings] = useState<Record<string, ColumnMapping>>({})
   const [include, setInclude] = useState<Record<string, boolean>>({})
@@ -73,7 +78,8 @@ export function BoqImportWizard({
     setInclude(inc)
     setEdited({})
     setContractText(null)
-    setApplyContract(type === 'quotation')
+    // BOQ ใหม่ตั้งเป็นมูลค่าสัญญา งานเพิ่มบวกเข้ามูลค่าสัญญา ผู้ใช้ติ๊กออกได้
+    setApplyContract(type === 'quotation' || setLabel.trim() !== '')
     setAckIssues(false)
   }
 
@@ -133,7 +139,8 @@ export function BoqImportWizard({
       })),
       Number(markup) || 0,
       note,
-      applyContract && Number(contractValue) > 0 ? { mode: type === 'variation_order' ? 'add' : 'set', amount: Number(contractValue) } : null
+      applyContract && Number(contractValue) > 0 ? { mode: type === 'variation_order' ? 'add' : 'set', amount: Number(contractValue) } : null,
+      type === 'variation_order' ? setLabel : null
     )
     setPending(false)
     if (!res.ok) {
@@ -160,17 +167,22 @@ export function BoqImportWizard({
         <div className="grid gap-4 sm:grid-cols-3">
           <FormField label="ประเภท">
             <Select value={type} onChange={e => setType(e.target.value as BoqVersionType)}>
-              <option value="quotation">BOQ ใหม่ (ใบเสนอราคา)</option>
-              {hasConfirmed && <option value="variation_order">VO (เปลี่ยนแปลงจาก BOQ ที่ยืนยัน)</option>}
+              {hasConfirmed && <option value="variation_order">เพิ่ม BOQ ชุดใหม่ (งานเพิ่มใน job เดิม / VO)</option>}
+              <option value="quotation">{hasConfirmed ? 'BOQ ใหม่ แทนชุดเดิมทั้งหมด' : 'BOQ ใหม่ (ใบเสนอราคา)'}</option>
             </Select>
           </FormField>
           <FormField label="markup เริ่มต้น (%)" hint="ใช้เมื่อไฟล์ไม่มีคอลัมน์ markup">
             <Input type="number" step="0.01" inputMode="decimal" value={markup} onChange={e => setMarkup(e.target.value)} />
           </FormField>
           <FormField label="หมายเหตุ">
-            <Input value={note} onChange={e => setNote(e.target.value)} placeholder="เช่น BOQ ฉบับลงนาม" />
+            <Input value={note} onChange={e => setNote(e.target.value)} placeholder={type === 'variation_order' ? 'เช่น ใบเสนอราคางานรางน้ำเพิ่ม' : 'เช่น BOQ ฉบับลงนาม'} />
           </FormField>
         </div>
+        {type === 'variation_order' && (
+          <FormField label="ชื่อชุดงานเพิ่ม" hint="หมวดจากไฟล์นี้จะขึ้นต้นด้วยชื่อชุด และหน้าโครงการแยกยอดให้ทีละชุด เว้นว่างถ้าเป็นการแก้ BOQ เดิมไม่ใช่งานเพิ่ม">
+            <Input value={setLabel} onChange={e => setSetLabel(e.target.value)} placeholder="เช่น งานเพิ่ม 1 หรือ งานรางน้ำ" maxLength={60} />
+          </FormField>
+        )}
         {showPicker ? (
           <FormField label="ไฟล์ BOQ (.xlsx)" hint="รองรับหลายชีต แถวหัวข้อหมวดที่ไม่มีปริมาณจะกลายเป็นหมวด แถวที่มีราคาวัสดุและแรงงานแยกกันจะแตกเป็น 2 รายการ">
             <Input type="file" name="file" accept=".xlsx" required />
@@ -205,7 +217,15 @@ export function BoqImportWizard({
           </div>
         )}
         {type === 'variation_order' && (
-          <Alert tone="info">VO จะ copy รายการทั้งหมดจาก BOQ ที่ยืนยันแล้ว รายการในไฟล์ (ถ้ามี) จะถูกเพิ่มต่อท้าย จากนั้นแก้ไขเพิ่มลดเฉพาะรายการที่เปลี่ยนในหน้าถัดไป ไฟล์ไม่บังคับสำหรับ VO</Alert>
+          <Alert tone="info">
+            ระบบรวมรายการจากไฟล์นี้ต่อท้าย BOQ ที่ยืนยันแล้ว เป็นร่างให้ตรวจในหน้าถัดไป เมื่อฝ่ายบริหารกดยืนยัน
+            โครงการจะมีรายการและงบของทุกชุดรวมกัน ต้นทุนที่เกิดไปแล้วยังผูกกับรายการเดิม มูลค่าของชุดนี้บวกเข้ามูลค่าสัญญา
+          </Alert>
+        )}
+        {type === 'quotation' && hasConfirmed && (
+          <Alert tone="warning">
+            BOQ ใหม่จะแทน BOQ ที่ยืนยันแล้วทั้งชุดเมื่อกดยืนยัน ถ้าเป็นงานเพิ่มใน job เดิม ให้เลือก เพิ่ม BOQ ชุดใหม่
+          </Alert>
         )}
         {showPicker && (
           <div className="flex justify-end">
@@ -364,7 +384,7 @@ export function BoqImportWizard({
           <div className="rounded-xl border border-border bg-card p-4 space-y-3">
             <div className="font-semibold">มูลค่าสัญญา</div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label={type === 'variation_order' ? 'มูลค่าของ VO นี้ (ไม่รวม VAT)' : 'มูลค่าสัญญา (ไม่รวม VAT)'}>
+              <FormField label={type === 'variation_order' ? `มูลค่าของ${setLabel.trim() ? ` ${setLabel.trim()}` : ' VO นี้'} (ไม่รวม VAT)` : 'มูลค่าสัญญา (ไม่รวม VAT)'}>
                 <Input type="number" step="0.01" min="0" inputMode="decimal" value={contractValue} onChange={e => setContractText(e.target.value)} />
               </FormField>
               <div className="text-xs text-muted-foreground sm:pt-6 space-y-0.5">

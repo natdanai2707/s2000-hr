@@ -2,6 +2,8 @@ import type { BoqItemCost } from '@/lib/types'
 import { BOQ_CATEGORY_LABELS } from '@/lib/types'
 import { formatBaht, formatPct, formatQty, toNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { totalsBySet } from '@/lib/boq/sets'
+import { BoqSetSummary } from './boq-set-summary'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 function usedPct(it: BoqItemCost): number | null {
@@ -29,10 +31,21 @@ export function BoqCostTable({ items, sections }: { items: BoqItemCost[]; sectio
     ...(bySection.has(null) ? [{ id: null, name: 'ไม่ระบุหมวด' }] : []),
   ].filter(s => bySection.has(s.id))
 
+  const sets = totalsBySet(
+    sections,
+    items,
+    it => it.section_id,
+    () => ({ cost: 0, sell: 0, used: 0 }),
+    (a, it) => ({ cost: a.cost + toNumber(it.budget), sell: a.sell + toNumber(it.sell_total), used: a.used + toNumber(it.actual) + toNumber(it.committed) })
+  ).map(s => ({ set: s.set, items: s.items, ...s.totals }))
+
   const sortItems = (arr: BoqItemCost[]) => [...arr].sort((a, b) => (a.item_no ?? '').localeCompare(b.item_no ?? '', 'th', { numeric: true }) || a.category.localeCompare(b.category))
 
   return (
     <>
+      <div className="mb-3">
+        <BoqSetSummary rows={sets} />
+      </div>
       {/* Desktop table */}
       <div className="hidden md:block rounded-xl border border-border bg-card">
         <Table>

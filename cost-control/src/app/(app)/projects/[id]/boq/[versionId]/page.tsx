@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { totalsBySet } from '@/lib/boq/sets'
+import { BoqSetSummary } from '@/components/app/boq-set-summary'
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -48,6 +50,14 @@ export default async function BoqVersionPage({ params }: { params: Promise<{ id:
     totalSell += sell
   }
   const profit = totalSell - totalCost
+  // BOQ หลายชุดในงานเดียว (งานเพิ่ม) แยกยอดให้เห็นทีละชุดก่อนยืนยัน
+  const sets = totalsBySet(
+    sections ?? [],
+    items ?? [],
+    it => it.section_id as string | null,
+    () => ({ cost: 0, sell: 0 }),
+    (a, it) => ({ cost: a.cost + toNumber(it.qty) * toNumber(it.unit_cost), sell: a.sell + toNumber(it.qty) * toNumber(it.sell_unit_price) })
+  ).map(x => ({ set: x.set, items: x.items, ...x.totals }))
   const profitPct = totalSell > 0 ? (profit / totalSell) * 100 : null
 
   // ร่างที่รอยืนยัน ปุ่มยืนยันต้องเห็นทันที ที่เหลือ (ยกเลิกการยืนยัน สร้าง VO ลบ) พับไว้ใต้ เพิ่มเติม บนมือถือ
@@ -102,6 +112,12 @@ export default async function BoqVersionPage({ params }: { params: Promise<{ id:
         <Stat label="กำไรคาดหวัง" value={formatBaht(profit)} tone={profit < 0 ? 'danger' : 'success'} />
         <Stat label="กำไร (% ของราคาขาย)" value={profitPct === null ? '-' : formatPct(profitPct)} />
       </div>
+
+      {sets.length > 1 && (
+        <div className="mb-6">
+          <BoqSetSummary rows={sets} />
+        </div>
+      )}
 
       <section className="mb-6">
         <h2 className="font-semibold mb-2">สรุปแยกตามหมวด</h2>

@@ -142,7 +142,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </Button>
           <HeaderMore>
             {canManage && s.confirmed_version_id && <EditBoqButton projectId={id} confirmedVersionId={isBoss ? s.confirmed_version_id : null} />}
-            {canManage && <Button asChild variant="outline"><Link href={`/projects/${id}/boq/import`}>นำเข้า BOQ</Link></Button>}
+            {canManage && (
+              <Button asChild variant="outline">
+                <Link href={s.confirmed_version_id ? `/projects/${id}/boq/import?type=variation_order` : `/projects/${id}/boq/import`}>{s.confirmed_version_id ? 'เพิ่ม BOQ งานเพิ่ม' : 'นำเข้า BOQ'}</Link>
+              </Button>
+            )}
             {canManage && !finished && finishButton}
             {canManage && <Button asChild variant="outline"><Link href={`/projects/${id}/edit`}>แก้ไขโครงการ</Link></Button>}
             {isBoss && <DeleteProjectButton projectId={id} projectCode={s.code} />}
@@ -253,7 +257,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold">เวอร์ชัน BOQ</h2>
-              {canManage && <Link href={`/projects/${id}/boq/import`} className="flex min-h-11 items-center text-sm font-semibold text-primary">นำเข้า BOQ</Link>}
+              {canManage && (
+                <Link href={s.confirmed_version_id ? `/projects/${id}/boq/import?type=variation_order` : `/projects/${id}/boq/import`} className="flex min-h-11 items-center text-sm font-semibold text-primary">
+                  {s.confirmed_version_id ? 'เพิ่ม BOQ งานเพิ่ม' : 'นำเข้า BOQ'}
+                </Link>
+              )}
             </div>
             {!versions?.length ? (
               <EmptyState title="ยังไม่มี BOQ" hint="นำเข้าไฟล์ .xlsx เพื่อสร้าง BOQ เวอร์ชันแรก" action={canManage ? <Button asChild><Link href={`/projects/${id}/boq/import`}>นำเข้า BOQ</Link></Button> : undefined} />
