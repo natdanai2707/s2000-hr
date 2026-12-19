@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { useToast } from './toast'
 import { DuplicatePanel, RevisionPicker, replacedId, type DuplicateChoice } from './pr-duplicates'
 import type { RevisionLine } from '@/lib/purchase/revision'
+import { allocateAmount } from '@/lib/purchase/allocate'
 
 export interface PrFormItem {
   id: string
@@ -78,10 +79,11 @@ interface Line {
   // ส่วนลดรายบรรทัด: ราคาก่อนลดและ % ที่ลด unit_price คือราคาหลังลดที่นับเป็นต้นทุน
   list_price: string
   discount_pct: string
+  multi: boolean // กำลังเลือกหลายรายการ BOQ ให้บรรทัดนี้
 }
 
 function newLine(): Line {
-  return { key: newClientRef(), boq_item_id: '', search: '', qty: '', unit_price: '', supplier_id: '', supplier_name: '', variance_reason: '', buy_other: false, buy_unit: '', factor: '', doc_desc: '', doc_note: '', open: true, split_group: '', split_total: null, list_price: '', discount_pct: '' }
+  return { key: newClientRef(), boq_item_id: '', search: '', qty: '', unit_price: '', supplier_id: '', supplier_name: '', variance_reason: '', buy_other: false, buy_unit: '', factor: '', doc_desc: '', doc_note: '', open: true, split_group: '', split_total: null, list_price: '', discount_pct: '', multi: false }
 }
 
 // null = ซื้อเป็นหน่วยอื่นแต่ยังไม่ระบุตัวแปลง (ผู้ใช้เว้นว่างได้) NaN = กรอกค่าที่ใช้ไม่ได้
@@ -392,6 +394,47 @@ export function PrForm({
     })
   }
 
+  // เลือกหลายรายการ BOQ ให้บรรทัดเดียว: แบ่งยอดของการ์ดนี้ตามสัดส่วนงบที่ทดไว้ การ์ดแรกใช้ที่เดิม ที่เหลือต่อท้ายกลุ่ม
+  function applyMulti(line: Line, picked: PrFormItem[]) {
+    if (!picked.length) return
+    const inGroup = line.split_group ? lines.filter(l => l.split_group === line.split_group).length : 0
+    const amount = inGroup > 1 ? lineAmount(line) : (line.split_total ?? lineAmount(line))
+    if (!(amount > 0)) {
+      fail('กรอกปริมาณและราคาของบรรทัดนี้ก่อน ระบบจะใช้ยอดนี้แบ่งให้แต่ละรายการ BOQ', line.key)
+      return
+    }
+    if (picked.length === 1) {
+      update(line.key, { multi: false })
+      chooseItem(line, picked[0])
+      return
+    }
+    const group = line.split_group || line.key
+    const total = line.split_total ?? amount
+    const alloc = allocateAmount(amount, picked)
+    const cards: Line[] = alloc.map((a, k) => ({
+      ...(k === 0 ? line : { ...newLine(), doc_desc: line.doc_desc, supplier_id: line.supplier_id, supplier_name: line.supplier_name, variance_reason: line.variance_reason }),
+      boq_item_id: a.id,
+      search: '',
+      buy_other: false,
+      buy_unit: '',
+      factor: '',
+      list_price: '',
+      discount_pct: '',
+      qty: String(a.qty),
+      unit_price: a.unit_price.toFixed(2),
+      split_group: group,
+      split_total: total,
+      multi: false,
+      open: k === 0 ? true : null,
+    }))
+    setLines(ls => {
+      const idx = ls.findIndex(l => l.key === line.key)
+      if (idx < 0) return ls
+      const rest = ls.map(l => (l.key !== line.key && line.split_group && l.split_group === line.split_group ? { ...l, split_total: total } : l))
+      return [...rest.slice(0, idx), ...cards, ...rest.slice(idx + 1)]
+    })
+  }
+
   // ใส่ยอดที่ยังเหลือของกลุ่มให้การ์ดนี้ ปริมาณคงเดิม คำนวณราคาต่อหน่วยให้
   function fillRemaining(line: Line, remaining: number) {
     const qty = Number(line.qty) > 0 ? Number(line.qty) : 1
@@ -588,8 +631,16 @@ export function PrForm({
                 <span className="text-muted-foreground">ข้อสังเกตจากเอกสาร: </span>{line.doc_note}
               </div>
             )}
-            <FormField label="รายการ BOQ" hint={!item ? 'พิมพ์ลำดับหรือชื่อรายการเพื่อค้นหา' : undefined}>
-              {item ? (
+            <FormField label="รายการ BOQ" hint={line.multi ? undefined : !item ? 'พิมพ์ลำดับหรือชื่อรายการเพื่อค้นหา' : undefined}>
+              {line.multi ? (
+                <MultiBoqPicker
+                  items={items}
+                  initial={item ? [item.id] : []}
+                  amount={line.split_group && lines.filter(l => l.split_group === line.split_group).length > 1 ? lineAmount(line) : (line.split_total ?? lineAmount(line))}
+                  onApply={picked => applyMulti(line, picked)}
+                  onCancel={() => update(line.key, { multi: false })}
+                />
+              ) : item ? (
                 <div className="flex items-start justify-between gap-2 rounded-lg border border-border bg-muted px-3 py-2">
                   <div className="text-sm">
                     <div className="font-medium">{item.item_no ? `${item.item_no} ` : ''}{item.description}</div>
@@ -598,10 +649,18 @@ export function PrForm({
                       {item.is_off_boq && ' · รายการนอก BOQ ต้องระบุเหตุผล'}
                     </div>
                   </div>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => update(line.key, { boq_item_id: '', search: '' })}>เปลี่ยน</Button>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <Button type="button" size="sm" variant="ghost" onClick={() => update(line.key, { boq_item_id: '', search: '' })}>เปลี่ยน</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => update(line.key, { multi: true })}>เลือกหลายรายการ</Button>
+                  </span>
                 </div>
               ) : (
                 <div>
+                  <div className="mb-1 flex justify-end">
+                    <button type="button" className="text-xs font-semibold text-primary underline disabled:opacity-50" disabled={!projectId} onClick={() => update(line.key, { multi: true })}>
+                      เลือกหลายรายการ
+                    </button>
+                  </div>
                   <Input value={line.search} onChange={e => update(line.key, { search: e.target.value })} placeholder="ค้นหา เช่น 1.2 หรือ เหล็ก H-Beam" disabled={!projectId} />
                   {matches.length > 0 && (
                     <ul className="mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-card divide-y divide-border">
@@ -823,6 +882,72 @@ export function PrForm({
 }
 
 // บอกว่างานไหนยังไม่ขึ้นในรายการเพราะยังไม่ยืนยัน BOQ พร้อมลิงก์ไปยืนยัน
+// เลือกหลายรายการ BOQ ให้บรรทัดเดียวในเอกสาร เช่น ค่าแรงเหมารวมหลายงาน ติ๊กรายการแล้วเห็นยอดที่แบ่งให้ทันที
+function MultiBoqPicker({
+  items,
+  initial,
+  amount,
+  onApply,
+  onCancel,
+}: {
+  items: PrFormItem[]
+  initial: string[]
+  amount: number
+  onApply: (picked: PrFormItem[]) => void
+  onCancel: () => void
+}) {
+  const [picked, setPicked] = useState<string[]>(initial)
+  const [search, setSearch] = useState('')
+  const q = search.trim().toLowerCase()
+  const chosen = picked.map(id => items.find(i => i.id === id)).filter((i): i is PrFormItem => !!i)
+  const pool = items.filter(i => !picked.includes(i.id) && (!q || `${i.item_no ?? ''} ${i.description} ${i.unit ?? ''}`.toLowerCase().includes(q))).slice(0, q ? 40 : 15)
+  const alloc = amount > 0 ? new Map(allocateAmount(amount, chosen).map(a => [a.id, a])) : new Map()
+  const toggle = (id: string) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]))
+  const row = (i: PrFormItem, on: boolean) => {
+    const a = alloc.get(i.id)
+    return (
+      <li key={i.id}>
+        <label className="flex cursor-pointer items-start gap-2 px-3 py-2 text-sm hover:bg-muted">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={on} onChange={() => toggle(i.id)} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{i.item_no ? `${i.item_no} ` : ''}{i.description}</span>
+            <span className="block text-xs text-muted-foreground">
+              {BOQ_CATEGORY_LABELS[i.category]} · {i.unit ?? '-'} · คงเหลือ {formatQty(i.qty - i.qty_ordered)} · ทุน {formatBaht(i.unit_cost)}
+            </span>
+          </span>
+          {on && a && (
+            <span className="shrink-0 text-right text-xs tabular">
+              <span className="block font-semibold">{formatBaht(a.amount)}</span>
+              <span className="block text-muted-foreground">{formatQty(a.qty)} × {formatBaht(a.unit_price)}</span>
+            </span>
+          )}
+        </label>
+      </li>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-primary/40 bg-card p-2">
+      <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="ค้นหา เช่น 1.2 หรือ ค่าแรง" autoFocus />
+      <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded border border-border">
+        {chosen.map(i => row(i, true))}
+        {pool.map(i => row(i, false))}
+        {!chosen.length && !pool.length && <li className="px-3 py-2 text-xs text-muted-foreground">ไม่พบรายการ</li>}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        {amount > 0
+          ? `ยอด ${formatBaht(amount)} แบ่งตามสัดส่วนต้นทุนที่ทดไว้ของแต่ละรายการ ปริมาณใช้ส่วนที่ยังเหลือ แก้ราคาแต่ละการ์ดทีหลังได้ ยอดรวมต้องเท่าเดิม`
+          : 'กรอกปริมาณและราคาของบรรทัดนี้ก่อน ระบบจะใช้ยอดนั้นแบ่งให้แต่ละรายการ'}
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>ยกเลิก</Button>
+        <Button type="button" size="sm" disabled={!chosen.length || !(amount > 0)} onClick={() => onApply(chosen)}>
+          {chosen.length > 1 ? `แบ่งเข้า ${chosen.length} รายการ` : 'ใช้รายการนี้'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function PendingBoqNotice({ projects }: { projects: PendingProject[] }) {
   return (
     <details className="rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning-fg">
