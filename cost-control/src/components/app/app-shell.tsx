@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { AppVersion } from './app-version'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
@@ -117,6 +118,7 @@ export function AppShell({ profile, pendingCount, unreadCount, directMode, child
             <Icon name="logout" size={18} />
             ออกจากระบบ
           </button>
+          <AppVersion className="px-2.5 pt-2 text-sidebar-muted" />
         </div>
       </aside>
 
@@ -137,6 +139,7 @@ export function AppShell({ profile, pendingCount, unreadCount, directMode, child
       <main className="flex-1 md:ml-64 pb-24 md:pb-8">
         <div className="mx-auto max-w-6xl px-4 py-4 md:px-8 md:py-7">
           <ToastProvider>{children}</ToastProvider>
+          <AppVersion className="mt-8 text-muted-foreground md:hidden no-print" />
         </div>
       </main>
 

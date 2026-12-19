@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { LoginForm } from './login-form'
+import { AppVersion } from '@/components/app/app-version'
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams
@@ -21,6 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ยังไม่มีบัญชี <Link href="/register" className="underline text-foreground">สมัครใช้งาน</Link>
         </p>
       </div>
+      <AppVersion className="fixed bottom-3 left-4 text-muted-foreground" />
     </div>
   )
 }

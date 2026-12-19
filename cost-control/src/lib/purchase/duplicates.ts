@@ -8,11 +8,13 @@ export interface DuplicatePurchase {
   pr_no: string
   project_code: string
   supplier_name: string | null
+  suppliers: string[]
   document_no: string | null
   total_amount: number
   created_at: string
   // document_no = เลขที่เอกสารตรงกัน, document_similar = เลขชุดเดียวกัน, same_total = ยอดตรงกัน, same_items = รายการ BOQ ชุดเดียวกัน
-  reason: 'document_no' | 'document_similar' | 'same_total' | 'same_items'
+  // manual = ผู้ใช้เลือกเองว่าใบนี้แก้ไขจากใบไหน
+  reason: 'document_no' | 'document_similar' | 'same_total' | 'same_items' | 'manual'
   status: string
   project_id: string
   requested_by: string | null
@@ -31,9 +33,26 @@ export function documentKey(no: string | null | undefined): string | null {
   return k.length >= 3 ? k : null
 }
 
-const norm = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/\s+/g, '').replace(/^(บริษัท|บจก\.?|หจก\.?)/, '')
+// ชื่อผู้ขายแบบตัดคำนำหน้าและท้ายนิติบุคคล "บริษัท ไทยสุราษฎร์สตีล จำกัด" กับ "บจก.ไทยสุราษฎร์สตีล" เป็นชื่อเดียวกัน
+export function supplierKey(s: string | null | undefined): string {
+  return (s ?? '')
+    .toLowerCase()
+    .replace(/บริษัท|บจก\.?|หจก\.?|ห้างหุ้นส่วนจำกัด|ห้างหุ้นส่วน|ห้าง|ร้าน|จำกัด|\(มหาชน\)|มหาชน|สำนักงานใหญ่|สาขา\s*\d*/g, '')
+    .replace(/\b(co|company|ltd|limited|inc|plc|part|corp)\b\.?/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}]/gu, '')
+}
 
-type Row = {
+/** ผู้ขายเดียวกันหรือไม่ ไม่รู้ชื่อฝั่งใดฝั่งหนึ่งถือว่าอาจเป็นรายเดียวกัน ชื่อสั้นยาวต่างกันให้ดูว่าชื่อหนึ่งอยู่ในอีกชื่อ */
+export function sameSupplierName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = supplierKey(a)
+  const y = supplierKey(b)
+  if (!x || !y) return true
+  if (x === y) return true
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x]
+  return short.length >= 4 && long.includes(short)
+}
+
+export type Row = {
   id: string
   pr_no: string
   document_no?: string | null
@@ -79,20 +98,53 @@ export function looksRevised(texts: (string | null | undefined)[]): boolean {
 const missingColumn = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST204' || e.code === '42703' || /column|schema cache/i.test(e.message ?? ''))
 
+// ฐานข้อมูลที่ยังไม่ได้รัน migration เลขที่เอกสาร ยังหาจากหมายเหตุและรายการได้
+export async function hasDocumentColumns(db: SupabaseClient): Promise<boolean> {
+  const { error } = await db.from('purchase_requests').select('document_no, document_key').limit(1)
+  return !missingColumn(error)
+}
+
+export function prSelect(hasDocCols: boolean): string {
+  const items = 'purchase_request_items(supplier_name, boq_item_id, description, qty, unit, unit_price, qty_factor)'
+  const base = `id, pr_no, total_amount, created_at, status, project_id, requested_by, note, projects(code), ${items}`
+  return hasDocCols ? `${base}, document_no` : base
+}
+
+export function toDuplicate(r: Row, reason: DuplicatePurchase['reason']): DuplicatePurchase {
+  const suppliers = [...new Set((r.purchase_request_items ?? []).map(i => i.supplier_name).filter((n): n is string => !!n))]
+  return {
+    id: r.id,
+    pr_no: r.pr_no,
+    project_code: r.projects?.code ?? '',
+    supplier_name: suppliers[0] ?? null,
+    suppliers,
+    document_no: r.document_no ?? null,
+    total_amount: Number(r.total_amount),
+    created_at: r.created_at,
+    reason,
+    status: r.status,
+    project_id: r.project_id,
+    requested_by: r.requested_by,
+    items: (r.purchase_request_items ?? []).map(i => ({
+      boq_item_id: i.boq_item_id,
+      description: i.description,
+      qty: Number(i.qty),
+      unit: i.unit,
+      unit_price: Number(i.unit_price),
+      qty_factor: i.qty_factor === null ? null : Number(i.qty_factor),
+    })),
+    replace: null,
+    replace_block: null,
+  }
+}
+
 // ใช้ client ที่เห็นทุกโครงการ (service role) เพราะใบซ้ำอาจถูกบันทึกไว้คนละโครงการที่ผู้ใช้มองไม่เห็น
 export async function findDuplicatePurchases(
   db: SupabaseClient,
   input: { project_id: string; document_no: string | null; total: number; supplier_name: string | null; boq_item_ids?: string[]; revised_hint?: boolean }
 ): Promise<DuplicatePurchase[]> {
-  const items = 'purchase_request_items(supplier_name, boq_item_id, description, qty, unit, unit_price, qty_factor)'
-  const base = `id, pr_no, total_amount, created_at, status, project_id, requested_by, note, projects(code), ${items}`
-  // ฐานข้อมูลที่ยังไม่ได้รัน migration เลขที่เอกสาร ยังหาจากหมายเหตุและรายการได้
-  let hasDocCols = true
-  {
-    const { error } = await db.from('purchase_requests').select('document_no, document_key').limit(1)
-    if (missingColumn(error)) hasDocCols = false
-  }
-  const select = hasDocCols ? `${base}, document_no` : base
+  const hasDocCols = await hasDocumentColumns(db)
+  const select = prSelect(hasDocCols)
   const key = documentKey(input.document_no)
   const digits = documentDigits(input.document_no)
   const since = new Date(Date.now() - 90 * 86400000).toISOString()
@@ -134,49 +186,27 @@ export async function findDuplicatePurchases(
     : { data: [] as Row[] }
 
   const out = new Map<string, DuplicatePurchase>()
-  const toDup = (r: Row, reason: DuplicatePurchase['reason']): DuplicatePurchase => ({
-    id: r.id,
-    pr_no: r.pr_no,
-    project_code: r.projects?.code ?? '',
-    supplier_name: r.purchase_request_items?.find(i => i.supplier_name)?.supplier_name ?? null,
-    document_no: r.document_no ?? null,
-    total_amount: Number(r.total_amount),
-    created_at: r.created_at,
-    reason,
-    status: r.status,
-    project_id: r.project_id,
-    requested_by: r.requested_by,
-    items: (r.purchase_request_items ?? []).map(i => ({
-      boq_item_id: i.boq_item_id,
-      description: i.description,
-      qty: Number(i.qty),
-      unit: i.unit,
-      unit_price: Number(i.unit_price),
-      qty_factor: i.qty_factor === null ? null : Number(i.qty_factor),
-    })),
-    replace: null,
-    replace_block: null,
-  })
-  const sup = norm(input.supplier_name)
-  const sameSupplier = (d: DuplicatePurchase) => !sup || !d.supplier_name || norm(d.supplier_name) === sup
+  // ผู้ขายเดียวกันเมื่อชื่อใดชื่อหนึ่งในใบเดิมตรงกับผู้ขายของใบนี้
+  const sameSupplier = (d: DuplicatePurchase) =>
+    !d.items.length || d.suppliers.length === 0 || d.suppliers.some(n => sameSupplierName(n, input.supplier_name))
 
-  for (const r of (byDoc.data ?? []) as unknown as Row[]) out.set(r.id, toDup(r, 'document_no'))
+  for (const r of (byDoc.data ?? []) as unknown as Row[]) out.set(r.id, toDuplicate(r, 'document_no'))
   for (const r of (byDigits.data ?? []) as unknown as Row[]) {
     if (out.has(r.id)) continue
-    const d = toDup(r, 'document_similar')
+    const d = toDuplicate(r, 'document_similar')
     // เลขชุดตรงกันแต่คนละผู้ขาย อาจเป็นเลขบังเอิญซ้ำ ไม่นับ
     if (sameSupplier(d)) out.set(r.id, d)
   }
   for (const r of (byTotal.data ?? []) as unknown as Row[]) {
     if (out.has(r.id)) continue
-    const d = toDup(r, 'same_total')
+    const d = toDuplicate(r, 'same_total')
     // ยอดเท่ากันในโครงการเดียวกัน นับว่าอาจซ้ำเมื่อผู้ขายเดียวกัน หรือฝั่งใดฝั่งหนึ่งไม่ได้ระบุผู้ขาย
     if (sameSupplier(d)) out.set(r.id, d)
   }
   const minOverlap = input.revised_hint ? OVERLAP_MIN_REVISED : OVERLAP_MIN
   for (const r of (byItems.data ?? []) as unknown as Row[]) {
     if (out.has(r.id)) continue
-    const d = toDup(r, 'same_items')
+    const d = toDuplicate(r, 'same_items')
     if (!sameSupplier(d)) continue
     if (itemOverlap(d.items.map(i => i.boq_item_id), boqIds) >= minOverlap) out.set(r.id, d)
   }

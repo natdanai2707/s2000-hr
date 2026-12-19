@@ -25,7 +25,7 @@ import { SupplierCombobox } from './supplier-combobox'
 import { addVat, removeVat } from '@/lib/vat'
 import { cn } from '@/lib/utils'
 import { useToast } from './toast'
-import { DuplicatePanel, replacedId, type DuplicateChoice } from './pr-duplicates'
+import { DuplicatePanel, RevisionPicker, replacedId, type DuplicateChoice } from './pr-duplicates'
 import type { RevisionLine } from '@/lib/purchase/revision'
 
 export interface PrFormItem {
@@ -236,6 +236,12 @@ export function PrForm({
     onDuplicates?.(list.length)
   }
   const replacing = dupes.find(d => d.id === replacedId(dupChoice)) ?? null
+  // ผู้ใช้เลือกใบเดิมเอง: เพิ่มเข้ากล่องเทียบ และตั้งให้บันทึกแทนถ้าทำได้
+  function pickOriginal(d: DuplicatePurchase) {
+    setDupes(ds => (ds.some(x => x.id === d.id) ? ds : [d, ...ds]))
+    setDupChoice(d.replace ? `replace:${d.id}` : null)
+    requestAnimationFrame(() => document.getElementById('pr-duplicates')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [queuedMsg, setQueuedMsg] = useState<string | null>(null)
@@ -325,6 +331,8 @@ export function PrForm({
       revised_hint: looksRevised([...initialDocument.notes, ...initialDocument.issues, ...initialDocument.warnings, initialDocument.document_no]),
     }).then(res => {
       if (res.ok && res.data.length) showDupes(res.data)
+      // ตรวจไม่สำเร็จต้องบอก ไม่อย่างนั้นผู้ใช้จะเข้าใจว่าไม่มีใบซ้ำ
+      if (!res.ok) toast.show({ tone: 'danger', message: `ตรวจใบซ้ำไม่สำเร็จ: ${res.error} เลือกใบเดิมเองได้ที่ท้ายฟอร์ม` })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
@@ -787,6 +795,14 @@ export function PrForm({
         )}
       </div>
 
+      {projectId && online && (
+        <RevisionPicker
+          projectId={projectId}
+          supplierName={lines.find(l => l.supplier_name)?.supplier_name || initialDocument?.supplier_name || null}
+          excludeIds={dupes.map(d => d.id)}
+          onPick={pickOriginal}
+        />
+      )}
       {dupes.length > 0 && <DuplicatePanel dupes={dupes} newLines={revisionLines} choice={dupChoice} onChoice={setDupChoice} />}
 
       {/* มือถือ: ยอดรวมและปุ่มบันทึกติดอยู่เหนือเมนูล่าง ไม่ต้องเลื่อนลงไปหา */}
