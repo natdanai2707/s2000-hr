@@ -25,6 +25,8 @@ import { SupplierCombobox } from './supplier-combobox'
 import { addVat, removeVat } from '@/lib/vat'
 import { cn } from '@/lib/utils'
 import { useToast } from './toast'
+import { DuplicatePanel, replacedId, type DuplicateChoice } from './pr-duplicates'
+import type { RevisionLine } from '@/lib/purchase/revision'
 
 export interface PrFormItem {
   id: string
@@ -225,14 +227,15 @@ export function PrForm({
   })
   const [note, setNote] = useState(() => (initialDocument ? documentNote(initialDocument) : ''))
   const [docNo, setDocNo] = useState(initialDocument?.document_no ?? '')
-  // ใบที่อาจบันทึกซ้ำ ต้องติ๊กยืนยันก่อนจึงบันทึกได้
+  // ใบที่อาจบันทึกซ้ำ ต้องเลือกก่อนว่าบันทึกเป็นใบใหม่ หรือบันทึกแทนใบเดิม (ฉบับแก้ไข)
   const [dupes, setDupes] = useState<DuplicatePurchase[]>([])
-  const [confirmDup, setConfirmDup] = useState(false)
+  const [dupChoice, setDupChoice] = useState<DuplicateChoice>(null)
   const showDupes = (list: DuplicatePurchase[]) => {
     setDupes(list)
-    setConfirmDup(false)
+    setDupChoice(null)
     onDuplicates?.(list.length)
   }
+  const replacing = dupes.find(d => d.id === replacedId(dupChoice)) ?? null
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [queuedMsg, setQueuedMsg] = useState<string | null>(null)
@@ -274,6 +277,13 @@ export function PrForm({
   const project = projects.find(p => p.id === projectId)
   const items = useMemo(() => project?.items ?? [], [project])
 
+  // บันทึกแทนรายการซื้อตรงเดิม: ปริมาณของใบเดิมจะถูกถอนออก ไม่นับเป็นสั่งแล้วตอนเทียบ BOQ
+  const releasedQty = useMemo(() => {
+    const m = new Map<string, number>()
+    if (replacing?.replace === 'void') for (const i of replacing.items) if (i.qty_factor !== null) m.set(i.boq_item_id, (m.get(i.boq_item_id) ?? 0) + i.qty * i.qty_factor)
+    return m
+  }, [replacing])
+
   // เทียบกับ BOQ ในหน่วยของ BOQ เสมอ ยอดเงินเท่าเดิมไม่ว่าจะซื้อเป็นหน่วยไหน
   const evaluated = lines.map(l => {
     const item = items.find(i => i.id === l.boq_item_id)
@@ -281,9 +291,19 @@ export function PrForm({
     const f = knownFactor(l)
     const unitsUnknown = l.buy_other && f === null
     const boq = toBoqUnits(Number(l.qty) || 0, Number(l.unit_price) || 0, f ?? 1)
-    const input = { qty: boq.qty, unitPrice: boq.unitPrice, boqQty: item.qty, boqUnitCost: item.unit_cost, qtyOrdered: item.qty_ordered, isOffBoq: item.is_off_boq, varianceReason: l.variance_reason, unitsUnknown }
+    const input = { qty: boq.qty, unitPrice: boq.unitPrice, boqQty: item.qty, boqUnitCost: item.unit_cost, qtyOrdered: Math.max(0, item.qty_ordered - (releasedQty.get(item.id) ?? 0)), isOffBoq: item.is_off_boq, varianceReason: l.variance_reason, unitsUnknown }
     return { line: l, item, ev: evaluateLine(input, settings), boq, input, unitsUnknown }
   })
+  // รายการของใบนี้ในรูปที่บันทึก ไว้เทียบกับใบเดิม
+  const revisionLines: RevisionLine[] = evaluated
+    .filter(e => e.item)
+    .map(e => ({
+      boq_item_id: e.item!.id,
+      description: e.item!.description,
+      qty: Number(e.line.qty) || 0,
+      unit: e.line.buy_other ? e.line.buy_unit.trim() || null : e.item!.unit,
+      unit_price: Number(e.line.unit_price) || 0,
+    }))
   const splits = splitStats(lines)
   const attentionCount = evaluated.filter(e => lineStatus({ item: e.item, ev: e.ev, line: e.line, unitsUnknown: e.unitsUnknown }).attention).length
   const routing = routePurchaseRequest(
@@ -403,7 +423,7 @@ export function PrForm({
         variance_reason: e.line.variance_reason.trim() || null,
       })
     }
-    return { client_ref: newClientRef(), project_id: projectId, needed_by_date: null, note: note.trim() || null, attachment_path: attachmentPath, vat_exempt: vatExempt, document_no: docNo.trim() || null, confirm_duplicate: dupes.length > 0 && confirmDup, lines: payloadLines }
+    return { client_ref: newClientRef(), project_id: projectId, needed_by_date: null, note: note.trim() || null, attachment_path: attachmentPath, vat_exempt: vatExempt, document_no: docNo.trim() || null, confirm_duplicate: dupes.length > 0 && dupChoice !== null, replaces_pr_id: replacedId(dupChoice), lines: payloadLines }
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -765,27 +785,7 @@ export function PrForm({
         )}
       </div>
 
-      {dupes.length > 0 && (
-        <div id="pr-duplicates" className="space-y-3 rounded-xl border-2 border-status-alert bg-danger-bg p-4 text-danger-fg">
-          <div className="font-bold">อาจบันทึกซ้ำ พบรายการเดิม {dupes.length} ใบ</div>
-          <ul className="space-y-2 text-sm">
-            {dupes.map(d => (
-              <li key={d.id} className="rounded-lg bg-card px-3 py-2 text-foreground">
-                <Link href={`/pr/${d.id}`} target="_blank" className="font-semibold text-primary underline">{d.pr_no}</Link>
-                {' · '}{d.project_code}{d.supplier_name ? ` · ${d.supplier_name}` : ''}
-                <div className="text-xs text-muted-foreground">
-                  {d.reason === 'document_no' ? `เลขที่เอกสาร ${d.document_no ?? ''} ตรงกัน` : 'โครงการ ผู้ขาย และยอดเงินตรงกัน'}
-                  {` · ${formatBaht(d.total_amount)} บาท · บันทึกเมื่อ ${formatThaiDate(d.created_at)}`}
-                </div>
-              </li>
-            ))}
-          </ul>
-          <label className="flex min-h-12 items-center gap-3 rounded-lg bg-card px-3 py-2 text-foreground">
-            <input type="checkbox" className="size-5 accent-primary" checked={confirmDup} onChange={e => setConfirmDup(e.target.checked)} />
-            <span className="font-medium">ตรวจแล้ว ไม่ใช่รายการเดียวกัน ยืนยันบันทึก</span>
-          </label>
-        </div>
-      )}
+      {dupes.length > 0 && <DuplicatePanel dupes={dupes} newLines={revisionLines} choice={dupChoice} onChoice={setDupChoice} />}
 
       {/* มือถือ: ยอดรวมและปุ่มบันทึกติดอยู่เหนือเมนูล่าง ไม่ต้องเลื่อนลงไปหา */}
       <div className="sticky bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-border bg-background/95 px-4 py-2 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
@@ -793,11 +793,11 @@ export function PrForm({
           <span className="text-muted-foreground">รวม {lines.length} รายการ ({vatExempt ? 'ไม่มี VAT' : 'ไม่รวม VAT'})</span>
           <span className="tabular font-semibold">{formatBaht(routing.total)}</span>
         </div>
-        {dupes.length > 0 && !confirmDup && (
-          <p className="mb-1.5 text-center text-sm font-semibold text-danger-fg">พบรายการที่อาจซ้ำ ติ๊กยืนยันด้านบนก่อนบันทึก</p>
+        {dupes.length > 0 && dupChoice === null && (
+          <p className="mb-1.5 text-center text-sm font-semibold text-danger-fg">พบรายการที่อาจซ้ำ เลือกวิธีบันทึกด้านบนก่อน</p>
         )}
-        <Button type="submit" size="lg" className="w-full" disabled={pending || (dupes.length > 0 && !confirmDup)}>
-          {pending ? 'กำลังบันทึก' : !online ? 'บันทึกไว้ส่งเมื่อออนไลน์' : directMode ? 'บันทึกการสั่งซื้อ' : 'ส่งขออนุมัติ'}
+        <Button type="submit" size="lg" className="w-full" disabled={pending || (dupes.length > 0 && dupChoice === null)}>
+          {pending ? 'กำลังบันทึก' : !online ? 'บันทึกไว้ส่งเมื่อออนไลน์' : replacing ? `บันทึกแทน ${replacing.pr_no}` : directMode ? 'บันทึกการสั่งซื้อ' : 'ส่งขออนุมัติ'}
         </Button>
       </div>
     </form>
