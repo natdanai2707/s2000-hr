@@ -28,7 +28,14 @@ const Line = z.object({
 
 // ช่องที่เป็น null ได้ (nullable) รวมทั้ง schema ต้องไม่เกิน 16 ช่อง ไม่อย่างนั้น API ตอบ 400 ทุกครั้ง
 // มีเทสต์นับไว้ใน purchase-extract-request.test.ts
+export const DOCUMENT_KINDS = ['purchase_order', 'purchase_request', 'quotation', 'invoice', 'receipt', 'delivery_note', 'other'] as const
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
+
 export const DocSchema = z.object({
+  // enum ไม่ใช่ nullable ไม่นับรวมในขีดจำกัด 16 ช่อง
+  document_kind: z
+    .enum(DOCUMENT_KINDS)
+    .describe('ชนิดเอกสาร: purchase_order ใบสั่งซื้อ (PO) ที่ออกให้ผู้ขาย, purchase_request ใบขอซื้อ (PR) ภายในบริษัท, quotation ใบเสนอราคาจากผู้ขาย, invoice ใบกำกับภาษีหรือใบแจ้งหนี้, receipt ใบเสร็จหรือบิลเงินสด, delivery_note ใบส่งของ, other อื่นๆ'),
   is_purchase_document: z.boolean().describe('true ถ้าเป็นใบสั่งซื้อ ใบเสนอราคา ใบกำกับภาษี ใบส่งของ หรือใบเสร็จที่มีรายการสินค้าและราคา'),
   supplier_name: z.string().nullable().describe('ชื่อผู้ขาย (ไม่ใช่ชื่อบริษัทผู้ซื้อ เอส-2000)'),
   document_no: z.string().nullable(),
@@ -56,6 +63,7 @@ export function parseExtractedDoc(v: unknown): ExtractedDoc | null {
   // เอกสารที่อ่านก่อนมีช่อง has_vat หรือส่วนลดรายบรรทัด ถือว่ามี VAT และไม่มีส่วนลดรายบรรทัด
   const withDefaults = (o: Record<string, unknown>) => ({
     has_vat: true,
+    document_kind: 'purchase_order',
     ...o,
     discount: o.discount ?? 0,
     lines: Array.isArray(o.lines) ? o.lines.map(l => ({ ...(l as object), discount_pct: (l as { discount_pct?: number | null }).discount_pct ?? 0, discount_amount: (l as { discount_amount?: number | null }).discount_amount ?? 0 })) : o.lines,
@@ -96,7 +104,9 @@ const SYSTEM = `คุณคือผู้ช่วยอ่านเอกส�
    ถ้าตารางมีคอลัมน์ส่วนลดรายบรรทัด (เช่น 16% หรือเป็นบาท) ใส่ใน discount_pct หรือ discount_amount ตามที่พิมพ์
    unit_price คือราคาก่อนลด line_total คือจำนวนเงินหลังลดของบรรทัดนั้น ส่วนลดท้ายบิลใส่ใน discount
 7. เอกสารของเอส-2000 มักมีช่อง JOB หรือเลขงาน เช่น A6910-05(V100) ให้ใส่ใน job_reference ตามที่พิมพ์
-   แล้วเลือกโครงการที่เลขงานตรงกันใน project_index ถ้าไม่มีเลขงาน ดูจากชื่องานหรือสถานที่ในหมายเหตุ ถ้าไม่แน่ใจให้ null`
+   แล้วเลือกโครงการที่เลขงานตรงกันใน project_index ถ้าไม่มีเลขงาน ดูจากชื่องานหรือสถานที่ในหมายเหตุ ถ้าไม่แน่ใจให้ null
+8. ระบุชนิดเอกสารใน document_kind จากหัวเอกสาร เช่น ใบสั่งซื้อ/PURCHASE ORDER, ใบขอซื้อ/PURCHASE REQUISITION,
+   ใบเสนอราคา/QUOTATION, ใบกำกับภาษี/INVOICE, ใบเสร็จรับเงิน/บิลเงินสด, ใบส่งของ ถ้าหัวเอกสารไม่ชัด ดูจากเนื้อหา`
 
 function boqList(items: BoqChoice[]): string {
   return items

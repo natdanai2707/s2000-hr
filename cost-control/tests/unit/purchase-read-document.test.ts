@@ -72,7 +72,7 @@ function fakeSupabase(): SupabaseClient {
 }
 
 const doc = (job: string | null) => ({
-  is_purchase_document: true, supplier_name: 'บริษัท ไทยสุราษฎร์สตีล จำกัด', document_no: 'PB6910109', job_reference: job, project_index: null,
+  document_kind: 'purchase_order' as const, is_purchase_document: true, supplier_name: 'บริษัท ไทยสุราษฎร์สตีล จำกัด', document_no: 'PB6910109', job_reference: job, project_index: null,
   document_date: '2026-10-20', has_vat: true, prices_include_vat: false, subtotal: 204525.88, discount: 0, vat: 14316.81, grand_total: 218842.69,
   lines: [
     { description: 'Roof:TS76029 Zincalume 0.47 TCT.G550,AZ150', qty: 769.88, unit: 'M2', unit_price: 251, discount_pct: 0, discount_amount: 0, line_total: 193239.88, boq_index: null, qty_factor: null, match_note: null },

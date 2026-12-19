@@ -53,7 +53,7 @@ export async function readPurchaseDocument(
   }
   const base = (doc: ExtractedDoc | null): PurchaseDocumentResult => ({
     project_id: null, job_reference: doc?.job_reference ?? null, attachment_path: null, read_error: null,
-    supplier_name: doc?.supplier_name ?? null, document_no: doc?.document_no ?? null, document_date: doc?.document_date ?? null,
+    supplier_name: doc?.supplier_name ?? null, document_kind: doc?.document_kind ?? null, document_no: doc?.document_no ?? null, document_date: doc?.document_date ?? null,
     grand_total: doc?.grand_total ?? null, total_excl_vat: null, printed_total_excl_vat: null, vat_exempt: doc?.has_vat === false, vat_removed: false, lines: [], issues: [], notes: [], warnings: [], unassigned_doc: null,
   })
 

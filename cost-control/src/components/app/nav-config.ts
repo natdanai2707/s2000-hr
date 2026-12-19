@@ -22,6 +22,7 @@ export const SIDEBAR_ITEMS: NavItem[] = [
   { href: '/', label: 'แดชบอร์ด', directLabel: 'ภาพรวมต้นทุน', icon: 'home', group: 'daily' },
   { href: '/projects', label: 'โครงการ', icon: 'folder', group: 'daily' },
   { href: '/pr', label: 'ใบขอซื้อ', directLabel: 'รายการสั่งซื้อ', icon: 'list', group: 'daily' },
+  { href: '/line', label: 'จากไลน์', roles: ['management', 'admin', 'purchasing'], icon: 'inbox', group: 'daily' },
   { href: '/approvals', label: 'รออนุมัติ', icon: 'check', group: 'daily', hiddenInDirectMode: true },
   { href: '/po', label: 'ใบสั่งซื้อ', pausedInDirectMode: true, icon: 'cart', group: 'daily' },
   { href: '/receiving', label: 'รับของ', pausedInDirectMode: true, icon: 'truck', group: 'daily' },

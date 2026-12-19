@@ -1,13 +1,16 @@
-import { requireUser, loadSettings } from '@/lib/auth'
+import { requireUser, loadSettings, hasRole } from '@/lib/auth'
+import { LINE_ROLES, loadLineSource } from '@/lib/line/load'
 import { usesDirectPurchase } from '@/lib/types'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader, EmptyState } from '@/components/app/common'
 import type { PrFormProject, PendingProject } from '@/components/app/pr-form'
 import { PurchaseEntry } from '@/components/app/purchase-entry'
 
-export default async function NewPrPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
+export default async function NewPrPage({ searchParams }: { searchParams: Promise<{ project?: string; line?: string }> }) {
   const user = await requireUser()
-  const { project } = await searchParams
+  const { project, line } = await searchParams
+  // เปิดจากกล่องไลน์: ไฟล์และข้อความของชุดนั้น
+  const lineSource = line && hasRole(user.profile, [...LINE_ROLES]) ? await loadLineSource(line.split(',')) : null
   const supabase = await createClient()
   const settings = await loadSettings()
   const direct = usesDirectPurchase(settings, user.profile.role)
@@ -69,12 +72,12 @@ export default async function NewPrPage({ searchParams }: { searchParams: Promis
       <PageHeader
         title={direct ? 'บันทึกการสั่งซื้อ' : 'สร้างใบขอซื้อ'}
         subtitle={direct ? 'เลือกรายการ BOQ ใส่ปริมาณและราคา ระบบเทียบกับ BOQ และราคาที่ทดไว้ให้ทันที' : undefined}
-        backHref="/pr"
+        backHref={lineSource ? '/line' : '/pr'}
       />
       {projects.length === 0 && pendingProjects.length === 0 ? (
         <EmptyState title="ไม่มีโครงการที่สร้างใบขอซื้อได้" hint="ต้องเป็นสมาชิกโครงการที่ BOQ ยืนยันแล้ว" />
       ) : (
-        <PurchaseEntry projects={projects} pendingProjects={pendingProjects} suppliers={suppliers ?? []} settings={settings} initialProjectId={project ?? null} directMode={direct} />
+        <PurchaseEntry projects={projects} pendingProjects={pendingProjects} suppliers={suppliers ?? []} settings={settings} initialProjectId={project ?? null} directMode={direct} lineSource={lineSource} />
       )}
     </div>
   )
