@@ -10,6 +10,7 @@ import { verifySheet, type CheckIssue, type ContractCandidate } from '@/lib/boq/
 import { readStoredTemplate, type SheetLayout } from '@/lib/boq/layout'
 import { chooseLayout, templateHeaders } from '@/lib/boq/choose'
 import { safeObjectName } from '@/lib/storage'
+import { withSet, cleanSetLabel } from '@/lib/boq/sets'
 import type { BoqVersionType } from '@/lib/types'
 import { fail, type ActionResult } from './types'
 
@@ -169,7 +170,9 @@ export async function importBoq(
   defaultMarkupPct: number,
   note: string,
   // มูลค่าสัญญาที่อ่านจากไฟล์: set = ตั้งเป็นมูลค่าสัญญา (BOQ ใหม่), add = บวกเพิ่ม (VO)
-  contract: { mode: 'set' | 'add'; amount: number } | null = null
+  contract: { mode: 'set' | 'add'; amount: number } | null = null,
+  // เพิ่ม BOQ ชุดใหม่ในงานเดิม: ชื่อชุดนำหน้าหมวดทุกหมวดจากไฟล์นี้ เช่น "[งานเพิ่ม 1] งานหลังคา" ใช้กับ VO เท่านั้น
+  setLabel: string | null = null
 ): Promise<ActionResult<{ version_id: string; contract_error: string | null }>> {
   const user = await requireUser()
   const supabase = await createClient()
@@ -206,6 +209,16 @@ export async function importBoq(
   let sectionOffset = 0
   let itemOffset = 0
   let totalItems = 0
+  const label = type === 'variation_order' ? cleanSetLabel(setLabel) : ''
+  // VO มีหมวดและรายการเดิมอยู่แล้ว หมวดและรายการจากไฟล์ต้องต่อท้าย ไม่แทรกปนกับของเดิม
+  if (type === 'variation_order') {
+    const [{ data: lastSec }, { data: lastItem }] = await Promise.all([
+      supabase.from('boq_sections').select('sort_order').eq('boq_version_id', versionId).order('sort_order', { ascending: false }).limit(1),
+      supabase.from('boq_items').select('sort_order').eq('boq_version_id', versionId).order('sort_order', { ascending: false }).limit(1),
+    ])
+    sectionOffset = (lastSec?.[0]?.sort_order ?? -1) + 1
+    itemOffset = (lastItem?.[0]?.sort_order ?? -1) + 1
+  }
   for (const sheetInput of sheets) {
     if (!sheetInput.include) continue
     const rawSheet = rawSheets.find(s => s.name === sheetInput.name)
@@ -218,7 +231,7 @@ export async function importBoq(
     const sectionsToInsert = result.sections.length > 0 ? result.sections : [{ code: null, name: sheet.name, sort_order: 0 }]
     const { data: secRows, error: secErr } = await supabase
       .from('boq_sections')
-      .insert(sectionsToInsert.map(s => ({ boq_version_id: versionId, code: s.code, name: s.name, sort_order: sectionOffset + s.sort_order, created_by: user.id })))
+      .insert(sectionsToInsert.map(s => ({ boq_version_id: versionId, code: s.code, name: withSet(label, s.name), sort_order: sectionOffset + s.sort_order, created_by: user.id })))
       .select('id')
     if (secErr) return fail(secErr)
     const sectionIds = (secRows ?? []).map(r => r.id)
