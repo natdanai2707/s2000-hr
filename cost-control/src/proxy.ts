@@ -27,7 +27,7 @@ export async function proxy(request: NextRequest) {
   const user = data?.claims?.sub ? data.claims : null
 
   const { pathname } = request.nextUrl
-  const isPublic = pathname.startsWith('/login') || pathname.startsWith('/register') || pathname.startsWith('/offline') || pathname === '/api/health'
+  const isPublic = pathname.startsWith('/login') || pathname.startsWith('/register') || pathname.startsWith('/offline') || pathname === '/api/health' || pathname === '/api/line/webhook'
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone()

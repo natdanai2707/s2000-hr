@@ -1,10 +1,13 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import type { Settings } from '@/lib/types'
 import type { ActionResult } from '@/actions/types'
-import type { PurchaseDocumentResult } from '@/lib/purchase/document-types'
+import { DOCUMENT_KIND_LABELS, isSupportingDocument, type PurchaseDocumentResult } from '@/lib/purchase/document-types'
+import type { LineSource } from '@/lib/line/load'
+import { markLineBatch } from '@/actions/line'
 import { useOnline } from '@/lib/hooks/use-online'
 import { newClientRef } from '@/lib/offline/queue'
 import { Button } from '@/components/ui/button'
@@ -33,11 +36,12 @@ const CARD_EDGE: Record<BadgeTone, string> = {
 }
 
 // ป้ายสถานะของเอกสารแต่ละใบ ดูแวบเดียวรู้ว่าใบไหนบันทึกได้เลย ใบไหนต้องตรวจ
-function docBadge(d: DocEntry): { label: string; tone: BadgeTone } {
+function docBadge(d: ViewEntry): { label: string; tone: BadgeTone } {
   if (d.status === 'queued') return { label: 'รอคิว', tone: 'info' }
   if (d.status === 'reading') return { label: 'กำลังอ่าน', tone: 'info' }
   if (d.status === 'saved') return { label: 'บันทึกแล้ว', tone: 'done' }
   if (d.status === 'error') return { label: 'อ่านไม่สำเร็จ', tone: 'danger' }
+  if (d.support) return { label: `เอกสารประกอบ${d.result?.document_kind ? ` · ${DOCUMENT_KIND_LABELS[d.result.document_kind]}` : ''}`, tone: 'done' }
   if (d.status === 'unassigned') return { label: 'เลือกโครงการ', tone: 'warning' }
   if (d.dupes > 0) return { label: 'ซ้ำหรือแก้ไข', tone: 'danger' }
   const r = d.result
@@ -57,7 +61,10 @@ interface DocEntry {
   saved: { id: string; pr_no: string } | null
   pick: string // โครงการที่ผู้ใช้เลือกเมื่อระบบหาจากเลขงานไม่ได้
   dupes: number // ใบเดิมที่อาจซ้ำกับใบนี้
+  keep: boolean // ผู้ใช้สั่งให้บันทึกใบนี้ แม้เป็น PR หรือใบเสนอราคาที่แนบประกอบ
 }
+
+type ViewEntry = DocEntry & { support: boolean }
 
 // อ่านพร้อมกันได้ไม่เกินเท่านี้ใบ ที่เหลือรอคิว
 const PARALLEL = 3
@@ -71,6 +78,7 @@ export function PurchaseEntry({
   settings,
   initialProjectId,
   directMode,
+  lineSource = null,
 }: {
   projects: PrFormProject[]
   pendingProjects?: PendingProject[]
@@ -78,6 +86,7 @@ export function PurchaseEntry({
   settings: Settings
   initialProjectId: string | null
   directMode: boolean
+  lineSource?: LineSource | null
 }) {
   const online = useOnline()
   const [docs, setDocs] = useState<DocEntry[]>([])
@@ -158,14 +167,87 @@ export function PurchaseEntry({
       saved: null,
       pick: '',
       dupes: 0,
+      keep: false,
     }))
     setDocs(ds => [...ds, ...entries])
     for (const e of entries) void read(e, null, null)
   }
 
+  // เปิดจากกล่องไลน์: ดึงไฟล์ในชุดมาอ่านทันที ไม่ต้องดาวน์โหลดแล้วแนบเอง
+  const loaded = useRef(false)
+  const [lineError, setLineError] = useState<string | null>(null)
+  const [fetching, setFetching] = useState(!!lineSource?.files.length)
+  useEffect(() => {
+    if (!lineSource || loaded.current) return
+    loaded.current = true
+    void (async () => {
+      const files: File[] = []
+      let failed = 0
+      for (const f of lineSource.files) {
+        if (!f.url) {
+          failed++
+          continue
+        }
+        try {
+          const res = await fetch(f.url)
+          if (!res.ok) throw new Error(String(res.status))
+          const blob = await res.blob()
+          files.push(new File([blob], f.name, { type: f.content_type ?? blob.type }))
+        } catch {
+          failed++
+        }
+      }
+      if (failed) setLineError(`ดึงไฟล์จากไลน์ไม่สำเร็จ ${failed} ไฟล์ ดาวน์โหลดจากไลน์แล้วแนบเองแทน`)
+      if (files.length) await addFiles(files)
+      setFetching(false)
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineSource])
+
+  const router = useRouter()
+  const [marking, startMark] = useTransition()
+  const markDone = () =>
+    startMark(async () => {
+      if (!lineSource) return
+      const res = await markLineBatch(lineSource.message_ids, true)
+      if (!res.ok) toast.show({ tone: 'danger', message: res.error })
+      else router.push('/line')
+    })
+
+  // PR ใบเสนอราคา ใบส่งของ ที่แนบมากับใบสั่งซื้อ เป็นเอกสารประกอบ ไม่บันทึกเป็นรายการสั่งซื้อซ้ำ
+  const view: ViewEntry[] = docs.map(d => ({
+    ...d,
+    support:
+      !d.keep &&
+      (d.status === 'ready' || d.status === 'unassigned') &&
+      isSupportingDocument(
+        d.result?.document_kind ?? null,
+        docs.filter(o => o.key !== d.key).map(o => o.result?.document_kind ?? null),
+      ),
+  }))
   const remove = (key: string) => setDocs(ds => ds.filter(d => d.key !== key))
   const savedCount = docs.filter(d => d.status === 'saved').length
+  const supportCount = view.filter(d => d.support).length
   const busy = docs.filter(d => d.status === 'queued' || d.status === 'reading').length
+
+  const lineBar = lineSource && (
+    <section className="space-y-2 rounded-md border border-border bg-card p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="text-sm">
+          <div className="font-semibold">ข้อความจากไลน์ · {lineSource.sender_name ?? 'ไม่ทราบชื่อ'}</div>
+          <div className="text-xs text-muted-foreground">
+            {new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(lineSource.sent_at))} · ไฟล์ {lineSource.files.length}
+            {lineSource.handled ? ' · จัดการแล้ว' : ''}
+          </div>
+        </div>
+        <Button type="button" size="sm" variant={busy === 0 && docs.length > 0 && savedCount + supportCount === docs.length ? 'default' : 'outline'} disabled={marking || lineSource.handled} onClick={markDone}>
+          ทำเครื่องหมายว่าเสร็จแล้ว
+        </Button>
+      </div>
+      {lineSource.text && <p className="max-h-48 overflow-y-auto whitespace-pre-line rounded bg-muted/60 p-2 text-sm">{lineSource.text}</p>}
+      {lineError && <Alert tone="warning">{lineError}</Alert>}
+    </section>
+  )
 
   if (!online) {
     return <PrForm projects={projects} pendingProjects={pendingProjects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
@@ -173,10 +255,13 @@ export function PurchaseEntry({
 
   return (
     <div className="space-y-4">
+      {lineBar}
       <PurchaseDocumentPicker onFiles={files => void addFiles(files)} count={docs.length} />
       {docs.length > 0 && pendingProjects.length > 0 && <PendingBoqNotice projects={pendingProjects} />}
 
-      {docs.length === 0 ? (
+      {fetching && docs.length === 0 ? (
+        <div className="rounded-md border border-border bg-card p-3 text-sm text-muted-foreground">กำลังดึงไฟล์จากไลน์</div>
+      ) : docs.length === 0 ? (
         <PrForm projects={projects} pendingProjects={pendingProjects} suppliers={suppliers} settings={settings} initialProjectId={initialProjectId} directMode={directMode} />
       ) : (
         <>
@@ -184,7 +269,7 @@ export function PurchaseEntry({
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="font-semibold">เอกสาร {docs.length} ใบ</span>
               <span className="text-muted-foreground">
-                อ่านแล้ว {docs.length - busy}{busy ? ` · กำลังอ่าน ${busy}` : ''} · บันทึกแล้ว {savedCount}
+                อ่านแล้ว {docs.length - busy}{busy ? ` · กำลังอ่าน ${busy}` : ''} · บันทึกแล้ว {savedCount}{supportCount ? ` · เอกสารประกอบ ${supportCount}` : ''}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-border" aria-hidden="true">
@@ -193,13 +278,13 @@ export function PurchaseEntry({
             {busy === 0 && (
               <div className="flex justify-end">
                 <Button type="button" size="sm" variant="ghost" onClick={() => setDocs([])}>
-                  {savedCount === docs.length ? 'เริ่มชุดใหม่' : 'ล้างทั้งหมด'}
+                  {savedCount + supportCount === docs.length ? 'เริ่มชุดใหม่' : 'ล้างทั้งหมด'}
                 </Button>
               </div>
             )}
           </div>
 
-          {docs.map((d, idx) => (
+          {view.map((d, idx) => (
             <section key={d.key} id={`doc-${d.key}`} aria-busy={d.status === 'queued' || d.status === 'reading'} className={cn('scroll-mt-16 space-y-3 rounded-md border border-l-4 border-border bg-card p-3', CARD_EDGE[docBadge(d).tone])}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -231,7 +316,26 @@ export function PurchaseEntry({
                 </Alert>
               )}
 
-              {(d.status === 'error' || d.status === 'unassigned') && (
+              {d.support && d.result && (
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground">
+                    ใบนี้เป็น{d.result.document_kind ? DOCUMENT_KIND_LABELS[d.result.document_kind] : 'เอกสาร'}ที่แนบมาประกอบใบสั่งซื้อในชุดเดียวกัน ระบบไม่นับเป็นรายการสั่งซื้อ เพื่อไม่ให้ต้นทุนซ้ำ
+                  </p>
+                  <details className="rounded border border-border p-2 text-sm">
+                    <summary className="cursor-pointer select-none text-muted-foreground">ดูรายละเอียดที่อ่านได้</summary>
+                    <div className="mt-2">
+                      <PurchaseDocumentSummary result={d.result} />
+                    </div>
+                  </details>
+                  <div className="flex justify-end">
+                    <Button type="button" size="sm" variant="ghost" onClick={() => patch(d.key, { keep: true })}>
+                      บันทึกใบนี้เป็นรายการสั่งซื้อด้วย
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {!d.support && (d.status === 'error' || d.status === 'unassigned') && (
                 <div className="space-y-3">
                   {d.status === 'error' && <Alert tone="danger">{d.error}</Alert>}
                   {d.status === 'unassigned' && d.result && <PurchaseDocumentSummary result={d.result} />}
@@ -263,7 +367,7 @@ export function PurchaseEntry({
                 </div>
               )}
 
-              {d.status === 'ready' && d.result && (
+              {!d.support && d.status === 'ready' && d.result && (
                 <>
                   <PurchaseDocumentSummary result={d.result} />
                   <PrForm
