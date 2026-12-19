@@ -7,7 +7,7 @@ import { usesDirectPurchase } from '@/lib/types'
 import { notify, approverIdsFor } from '@/lib/notifications'
 import { formatBaht } from '@/lib/format'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { documentKey, findDuplicatePurchases, replaceability, PRE_APPROVAL_STATUSES, type DuplicatePurchase } from '@/lib/purchase/duplicates'
+import { documentKey, findDuplicatePurchases, replaceability, hasDocumentColumns, prSelect, toDuplicate, sameSupplierName, PRE_APPROVAL_STATUSES, type DuplicatePurchase, type Row as DuplicateRow } from '@/lib/purchase/duplicates'
 import { fail, type ActionResult } from './types'
 
 export interface PrLinePayload {
@@ -86,6 +86,33 @@ export async function checkPurchaseDuplicates(input: { project_id: string; docum
   try {
     const list = await findDuplicatePurchases(createAdminClient(), input)
     return { ok: true, data: await applyReplacePermission(list, user, await createClient()) }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+// ใบเดิมในโครงการให้ผู้ใช้เลือกเองว่าใบนี้เป็นฉบับแก้ไขของใบไหน ใช้เมื่อระบบจับคู่เองไม่ได้
+// ใช้สิทธิ์ของผู้ใช้ (RLS) เห็นเฉพาะใบในโครงการที่ตัวเองเข้าถึงได้ ผู้ขายเดียวกันขึ้นก่อน
+export async function listRevisionCandidates(input: { project_id: string; supplier_name: string | null }): Promise<ActionResult<DuplicatePurchase[]>> {
+  const user = await requireUser()
+  if (!input.project_id) return { ok: true, data: [] }
+  try {
+    const supabase = await createClient()
+    const since = new Date(Date.now() - 365 * 86400000).toISOString()
+    const { data, error } = await supabase
+      .from('purchase_requests')
+      .select(prSelect(await hasDocumentColumns(supabase)))
+      .eq('project_id', input.project_id)
+      .neq('status', 'cancelled')
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(40)
+    if (error) return fail(error)
+    const list = ((data ?? []) as unknown as DuplicateRow[]).map(r => toDuplicate(r, 'manual'))
+    const mine = (d: DuplicatePurchase) => (input.supplier_name && d.suppliers.some(n => sameSupplierName(n, input.supplier_name)) ? 0 : 1)
+    list.sort((a, b) => mine(a) - mine(b))
+    await Promise.all(list.map(async d => Object.assign(d, await replaceability(createAdminClient(), d.id, d.status))))
+    return { ok: true, data: await applyReplacePermission(list, user, supabase) }
   } catch (e) {
     return fail(e)
   }

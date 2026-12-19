@@ -96,3 +96,24 @@ describe('findDuplicatePurchases', () => {
     expect(res).toEqual([])
   })
 })
+
+import { sameSupplierName, supplierKey } from '@/lib/purchase/duplicates'
+
+describe('supplier names', () => {
+  it('ignores company prefixes and suffixes', () => {
+    expect(supplierKey('บริษัท ไทยสุราษฎร์สตีล จำกัด')).toBe('ไทยสุราษฎร์สตีล')
+    expect(supplierKey('บจก. ไทยสุราษฎร์สตีล')).toBe('ไทยสุราษฎร์สตีล')
+    expect(supplierKey('Thai Surat Steel Co., Ltd.')).toBe('thaisuratsteel')
+  })
+  it('matches short and long forms', () => {
+    expect(sameSupplierName('บริษัท ไทยสุราษฎร์สตีล จำกัด', 'ไทยสุราษฎร์สตีล')).toBe(true)
+    expect(sameSupplierName('บริษัท ไทยสุราษฎร์สตีล จำกัด', 'บริษัท ไทยสุราษฎร์สตีล จำกัด (สำนักงานใหญ่)')).toBe(true)
+    expect(sameSupplierName('ไทยสุราษฎร์สตีล', 'สยามเหล็กกล้า')).toBe(false)
+    expect(sameSupplierName(null, 'สยามเหล็กกล้า')).toBe(true)
+  })
+  it('finds a revision whose supplier name was written differently', async () => {
+    const old = { ...original, purchase_request_items: ['a', 'b', 'c', 'd', 'e'].map(b => ({ ...pri(b, 100), supplier_name: 'ไทยสุราษฎร์สตีล' })) }
+    const res = await findDuplicatePurchases(fakeDb([old], refs), { project_id: 'p1', document_no: 'PB6910108', total: 4910, supplier_name: 'บริษัท ไทยสุราษฎร์สตีล จำกัด', boq_item_ids: ['a', 'b', 'c', 'd', 'e'] })
+    expect(res.map(r => r.reason)).toEqual(['same_items'])
+  })
+})

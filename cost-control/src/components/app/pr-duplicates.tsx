@@ -1,6 +1,8 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
+import { listRevisionCandidates } from '@/actions/purchase-requests'
 import type { DuplicatePurchase } from '@/lib/purchase/duplicates'
 import { diffPurchase, summarizeDiff, type RevisionLine, type RevisionRow } from '@/lib/purchase/revision'
 import { formatBaht, formatQty } from '@/lib/format'
@@ -19,6 +21,7 @@ const REASON_LABEL: Record<DuplicatePurchase['reason'], (d: DuplicatePurchase) =
   document_similar: d => (d.document_no ? `เลขที่เอกสารใกล้เคียง (${d.document_no})` : 'เลขที่เอกสารอยู่ในหมายเหตุของใบเดิม'),
   same_total: () => 'โครงการ ผู้ขาย และยอดเงินตรงกัน',
   same_items: () => 'โครงการ ผู้ขาย และรายการ BOQ ชุดเดียวกัน',
+  manual: () => 'เลือกเองว่าเป็นใบเดิม',
 }
 
 const STATUS_STYLE: Record<RevisionRow['status'], { label: string; cls: string }> = {
@@ -172,5 +175,57 @@ export function DuplicatePanel({
         </span>
       </label>
     </div>
+  )
+}
+
+// ระบบจับคู่ใบเดิมเองไม่ได้ (เช่นเลขเอกสารและผู้ขายบันทึกไว้คนละแบบ) ให้ผู้ใช้เลือกใบเดิมเองเพื่อเทียบและบันทึกแทน
+export function RevisionPicker({
+  projectId,
+  supplierName,
+  excludeIds,
+  onPick,
+}: {
+  projectId: string
+  supplierName: string | null
+  excludeIds: string[]
+  onPick: (d: DuplicatePurchase) => void
+}) {
+  const [state, setState] = useState<{ loading: boolean; list: DuplicatePurchase[] | null; error: string | null; for: string }>({ loading: false, list: null, error: null, for: '' })
+
+  async function load() {
+    if (state.loading || (state.list && state.for === projectId)) return
+    setState({ loading: true, list: null, error: null, for: projectId })
+    const res = await listRevisionCandidates({ project_id: projectId, supplier_name: supplierName })
+    setState({ loading: false, list: res.ok ? res.data : [], error: res.ok ? null : res.error, for: projectId })
+  }
+
+  const list = (state.for === projectId ? state.list : null)?.filter(d => !excludeIds.includes(d.id)) ?? null
+
+  return (
+    <details className="rounded-lg border border-border bg-card text-sm" onToggle={e => (e.currentTarget as HTMLDetailsElement).open && void load()}>
+      <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold">ใบนี้เป็นฉบับแก้ไขของใบเดิม? เลือกใบเดิมเพื่อเทียบ</summary>
+      <div className="space-y-1.5 px-3 pb-3">
+        {state.loading && <p className="text-muted-foreground">กำลังโหลดใบในโครงการนี้</p>}
+        {state.error && <p className="text-danger-fg">{state.error}</p>}
+        {list && list.length === 0 && !state.loading && <p className="text-muted-foreground">ไม่พบใบเดิมในโครงการนี้ภายใน 1 ปี</p>}
+        {list?.map(d => (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() => onPick(d)}
+            className="flex w-full items-start justify-between gap-3 rounded-md border border-border px-3 py-2 text-left hover:bg-muted/50"
+          >
+            <span className="min-w-0">
+              <span className="font-semibold">{d.pr_no}</span>
+              {d.document_no ? <span className="text-muted-foreground"> · {d.document_no}</span> : null}
+              <span className="block truncate text-xs text-muted-foreground">
+                {d.supplier_name ?? 'ไม่ระบุผู้ขาย'} · {d.items.length} รายการ · {formatThaiDate(d.created_at)}
+              </span>
+            </span>
+            <span className="shrink-0 tabular font-medium">{formatBaht(d.total_amount)}</span>
+          </button>
+        ))}
+      </div>
+    </details>
   )
 }
