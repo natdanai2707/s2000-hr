@@ -14,6 +14,13 @@ export function replacedId(choice: DuplicateChoice): string | null {
   return choice?.startsWith('replace:') ? choice.slice('replace:'.length) : null
 }
 
+const REASON_LABEL: Record<DuplicatePurchase['reason'], (d: DuplicatePurchase) => string> = {
+  document_no: d => `เลขที่เอกสาร ${d.document_no ?? ''} ตรงกัน`,
+  document_similar: d => (d.document_no ? `เลขที่เอกสารใกล้เคียง (${d.document_no})` : 'เลขที่เอกสารอยู่ในหมายเหตุของใบเดิม'),
+  same_total: () => 'โครงการ ผู้ขาย และยอดเงินตรงกัน',
+  same_items: () => 'โครงการ ผู้ขาย และรายการ BOQ ชุดเดียวกัน',
+}
+
 const STATUS_STYLE: Record<RevisionRow['status'], { label: string; cls: string }> = {
   same: { label: 'เหมือนเดิม', cls: 'bg-muted text-muted-foreground' },
   changed: { label: 'แก้ไข', cls: 'bg-warning-bg text-warning-fg' },
@@ -101,7 +108,7 @@ export function DuplicatePanel({
                   <Link href={`/pr/${d.id}`} target="_blank" className="font-semibold text-primary underline">{d.pr_no}</Link>
                   {' · '}{d.project_code}{d.supplier_name ? ` · ${d.supplier_name}` : ''}
                   <div className="text-xs text-muted-foreground">
-                    {d.reason === 'document_no' ? `เลขที่เอกสาร ${d.document_no ?? ''} ตรงกัน` : 'โครงการ ผู้ขาย และยอดเงินตรงกัน'}
+                    {REASON_LABEL[d.reason](d)}
                     {` · บันทึกเมื่อ ${formatThaiDate(d.created_at)}`}
                   </div>
                 </div>
