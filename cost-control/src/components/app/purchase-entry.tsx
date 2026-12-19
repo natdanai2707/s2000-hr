@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation'
 import type { Settings } from '@/lib/types'
 import type { ActionResult } from '@/actions/types'
 import { DOCUMENT_KIND_LABELS, isSupportingDocument, type PurchaseDocumentResult } from '@/lib/purchase/document-types'
-import type { LineSource } from '@/lib/line/load'
+import type { LineFile, LineSource } from '@/lib/line/load'
+import { jpegsToPdf, type JpegPage } from '@/lib/pdf/jpeg-pdf'
 import { markLineBatch } from '@/actions/line'
 import { useOnline } from '@/lib/hooks/use-online'
 import { newClientRef } from '@/lib/offline/queue'
@@ -18,6 +19,23 @@ import { matchProjectByJob } from '@/lib/purchase/job'
 import { PurchaseDocumentPicker, PurchaseDocumentSummary, prepareFile } from './purchase-document-reader'
 import { useToast } from './toast'
 import { cn } from '@/lib/utils'
+
+// วาดรูปลง canvas เป็น JPEG ขนาดไม่เกิน 2000px สำหรับรวมเป็นหน้า PDF
+async function jpegPage(blob: Blob): Promise<JpegPage> {
+  const bmp = await createImageBitmap(blob)
+  const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * scale)
+  canvas.height = Math.round(bmp.height * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('no canvas')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  const jpg = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+  if (!jpg) throw new Error('no jpeg')
+  return { bytes: new Uint8Array(await jpg.arrayBuffer()), width: canvas.width, height: canvas.height }
+}
 
 type BadgeTone = 'info' | 'success' | 'warning' | 'danger' | 'done'
 const BADGE: Record<BadgeTone, string> = {
@@ -174,28 +192,47 @@ export function PurchaseEntry({
   }
 
   // เปิดจากกล่องไลน์: ดึงไฟล์ในชุดมาอ่านทันที ไม่ต้องดาวน์โหลดแล้วแนบเอง
+  // ใบสั่งซื้อหลายหน้า (รูปแยกแต่เลขที่เดียวกัน) รวมเป็น PDF ไฟล์เดียว อ่านและบันทึกเป็นรายการเดียว
+  // PR และใบเสนอราคาที่แนบประกอบไม่ส่งให้ Claude อ่าน แสดงไว้ให้ดูเทียบเท่านั้น
   const loaded = useRef(false)
   const [lineError, setLineError] = useState<string | null>(null)
-  const [fetching, setFetching] = useState(!!lineSource?.files.length)
+  const lineMain = lineSource ? (lineSource.main.length ? lineSource.main : lineSource.supporting) : []
+  const lineSupporting = lineSource && lineSource.main.length ? lineSource.supporting : []
+  const [fetching, setFetching] = useState(lineMain.length > 0)
   useEffect(() => {
     if (!lineSource || loaded.current) return
     loaded.current = true
     void (async () => {
-      const files: File[] = []
       let failed = 0
-      for (const f of lineSource.files) {
-        if (!f.url) {
-          failed++
-          continue
-        }
+      const fetched: { meta: LineFile; blob: Blob }[] = []
+      for (const f of lineMain) {
         try {
+          if (!f.url) throw new Error('no url')
           const res = await fetch(f.url)
           if (!res.ok) throw new Error(String(res.status))
-          const blob = await res.blob()
-          files.push(new File([blob], f.name, { type: f.content_type ?? blob.type }))
+          fetched.push({ meta: f, blob: await res.blob() })
         } catch {
           failed++
         }
+      }
+      const groups = new Map<string, typeof fetched>()
+      for (const x of fetched) {
+        const key = x.meta.doc_no && x.blob.type.startsWith('image/') ? `no:${x.meta.doc_no.replace(/\W+/g, '')}` : `id:${x.meta.id}`
+        groups.set(key, [...(groups.get(key) ?? []), x])
+      }
+      const files: File[] = []
+      for (const g of groups.values()) {
+        if (g.length > 1) {
+          try {
+            const pages = await Promise.all([...g].sort((a, b) => (a.meta.doc_page ?? '').localeCompare(b.meta.doc_page ?? '')).map(x => jpegPage(x.blob)))
+            const pdf = jpegsToPdf(pages)
+            files.push(new File([pdf.buffer as ArrayBuffer], `${(g[0].meta.doc_no ?? 'document').replace(/[^\p{L}\p{N}-]+/gu, '_')}.pdf`, { type: 'application/pdf' }))
+            continue
+          } catch {
+            // รวมไม่ได้ อ่านทีละหน้าแทน
+          }
+        }
+        for (const x of g) files.push(new File([x.blob], x.meta.name, { type: x.meta.content_type ?? x.blob.type }))
       }
       if (failed) setLineError(`ดึงไฟล์จากไลน์ไม่สำเร็จ ${failed} ไฟล์ ดาวน์โหลดจากไลน์แล้วแนบเองแทน`)
       if (files.length) await addFiles(files)
@@ -236,7 +273,7 @@ export function PurchaseEntry({
         <div className="text-sm">
           <div className="font-semibold">ข้อความจากไลน์ · {lineSource.sender_name ?? 'ไม่ทราบชื่อ'}</div>
           <div className="text-xs text-muted-foreground">
-            {new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(lineSource.sent_at))} · ไฟล์ {lineSource.files.length}
+            {new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(lineSource.sent_at))} · เอกสาร {lineMain.length} หน้า{lineSupporting.length ? ` · เอกสารประกอบ ${lineSupporting.length}` : ''}
             {lineSource.handled ? ' · จัดการแล้ว' : ''}
           </div>
         </div>
@@ -245,6 +282,24 @@ export function PurchaseEntry({
         </Button>
       </div>
       {lineSource.text && <p className="max-h-48 overflow-y-auto whitespace-pre-line rounded bg-muted/60 p-2 text-sm">{lineSource.text}</p>}
+      {lineSupporting.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-muted-foreground">เอกสารประกอบ ไม่นับเป็นรายการซื้อ กดเพื่อเปิดดูเทียบ</div>
+          <div className="flex flex-wrap gap-2">
+            {lineSupporting.map(f => (
+              <a key={f.id} href={f.url ?? undefined} target="_blank" rel="noreferrer" className="block w-16">
+                {f.url && f.content_type?.startsWith('image/') ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={f.url} alt={f.name} className="h-20 w-16 rounded border border-border bg-muted object-cover" />
+                ) : (
+                  <span className="flex h-20 w-16 items-center justify-center break-all rounded border border-border bg-muted p-1 text-center text-[10px] text-muted-foreground">{f.name}</span>
+                )}
+                <span className="block truncate text-[11px] text-muted-foreground">{f.doc_kind ? DOCUMENT_KIND_LABELS[f.doc_kind as keyof typeof DOCUMENT_KIND_LABELS] ?? 'เอกสาร' : 'เอกสาร'}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       {lineError && <Alert tone="warning">{lineError}</Alert>}
     </section>
   )
