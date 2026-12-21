@@ -9,6 +9,7 @@ import { consumedPct } from '@/lib/cost'
 import { cn } from '@/lib/utils'
 import { closeoutWarnings, isFinished, type CloseoutFigures, type CloseoutWarning } from '@/lib/closeout'
 import { loadTodos } from '@/lib/todos'
+import { loadJobInbox } from '@/lib/line/jobs-load'
 import { toNumber } from '@/lib/format'
 
 const FILTERS = [
@@ -49,7 +50,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const counts = Object.fromEntries(FILTERS.map(f => [f.key, all.filter(p => f.match(p.status)).length]))
 
   const finance = ['accounting', 'management', 'admin'].includes(role)
-  const todos = await loadTodos(supabase, { role, direct, projects: all, receivables })
+  const canOpen = ['management', 'admin', 'project_manager'].includes(role)
+  const [todos, lineJobs] = await Promise.all([
+    loadTodos(supabase, { role, direct, projects: all, receivables }),
+    canOpen ? loadJobInbox(30).then(r => r.cards.filter(c => !c.handled)) : Promise.resolve([]),
+  ])
+  // งานที่แจ้งในกลุ่มไลน์ รอเปิดโครงการหรือเพิ่ม BOQ งานเพิ่ม ขึ้นเป็นเรื่องแรก
+  if (lineJobs.length) {
+    todos.unshift({
+      key: 'line-jobs',
+      count: lineJobs.length,
+      title: 'งานแจ้งจากไลน์ รอเปิดงานหรือเพิ่ม BOQ',
+      detail: lineJobs.slice(0, 2).map(c => c.code).join(' · '),
+      tone: 'warning',
+      href: '/projects/new',
+    })
+  }
   const shownIds = new Set(shown.map(p => p.project_id))
   const outstanding = finance ? receivables.filter(r => shownIds.has(r.project_id)).reduce((n, r) => n + toNumber(r.outstanding), 0) : null
 
