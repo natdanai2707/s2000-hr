@@ -12,7 +12,7 @@ function tokens(jobRef: string) {
   const t = norm(jobRef)
   return {
     jobs: [...new Set(t.match(/[A-Z]{1,3}\d{3,6}-\d{1,4}/g) ?? [])],
-    versions: [...new Set(t.match(/[VS]\d{2,4}/g) ?? [])],
+    versions: [...new Set(t.match(/[VSQ]\d{2,4}/g) ?? [])],
   }
 }
 

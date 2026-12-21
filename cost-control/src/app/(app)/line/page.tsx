@@ -3,7 +3,9 @@ import { requireRole } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader, EmptyState } from '@/components/app/common'
 import { Alert } from '@/components/ui/alert'
-import { LINE_ROLES, loadLineInbox, type InboxCard, type LineFile } from '@/lib/line/load'
+import { LINE_ROLES, loadLineGroups, loadLineInbox, type InboxCard, type LineFile } from '@/lib/line/load'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { LineGroupPurpose } from '@/components/app/line-job-actions'
 import { matchProjectByJob } from '@/lib/purchase/job'
 import { DOCUMENT_KIND_LABELS } from '@/lib/purchase/document-types'
 import type { DocumentKind } from '@/lib/purchase/extract'
@@ -52,13 +54,15 @@ function Thumbs({ files }: { files: LineFile[] }) {
 }
 
 export default async function LineInboxPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  await requireRole([...LINE_ROLES])
+  const user = await requireRole([...LINE_ROLES])
+  const isBoss = user.profile.role === 'management' || user.profile.role === 'admin'
   const { tab: tabParam } = await searchParams
   const tab: Tab = TABS.some(t => t.key === tabParam) ? (tabParam as Tab) : 'ready'
   const supabase = await createClient()
-  const [{ cards, configured, documents, unread }, { data: projects }] = await Promise.all([
+  const [{ cards, configured, documents, unread }, { data: projects }, lineGroups] = await Promise.all([
     loadLineInbox(30),
     supabase.from('v_project_summary').select('project_id, code, name, confirmed_version_id').in('status', ['draft', 'active', 'closing']),
+    isBoss ? loadLineGroups(createAdminClient()) : Promise.resolve(null),
   ])
   const all = (projects ?? []) as Project[]
   const jobProjects = all.map(p => ({ id: p.project_id, code: p.code, name: p.name }))
@@ -158,6 +162,23 @@ export default async function LineInboxPage({ searchParams }: { searchParams: Pr
             </section>
           ))}
         </div>
+      )}
+      {lineGroups && lineGroups.groups.some(g => !g.left_at) && (
+        <details className="mt-8 rounded-md border border-border bg-card">
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold">กลุ่มไลน์ที่บอทอยู่</summary>
+          <div className="space-y-2 border-t border-border p-3">
+            <p className="text-sm text-muted-foreground">
+              กลุ่มแจ้งเปิดงาน: ข้อความแจ้งเปิด Job ไฟล์ BOQ และ PO ลูกค้า ไปขึ้นที่หน้าสร้างโครงการ ไม่เข้าหน้านี้
+              {!lineGroups.purposes && ' (ต้องรัน SQL 0024 ก่อนจึงตั้งได้)'}
+            </p>
+            {lineGroups.groups.filter(g => !g.left_at).map(g => (
+              <div key={g.group_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                <span className="min-w-0 truncate">{g.name ?? 'ไม่ทราบชื่อกลุ่ม'}</span>
+                <LineGroupPurpose groupId={g.group_id} purpose={g.purpose} />
+              </div>
+            ))}
+          </div>
+        </details>
       )}
     </div>
   )

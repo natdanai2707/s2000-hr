@@ -6,7 +6,7 @@ export type SortDir = 'asc' | 'desc'
 export const SORTS: { key: SortKey; label: string; defaultDir: SortDir }[] = [
   { key: 'recent', label: 'ล่าสุด', defaultDir: 'desc' },
   { key: 'value', label: 'มูลค่างาน', defaultDir: 'desc' },
-  { key: 'v', label: 'เลข V / S', defaultDir: 'desc' },
+  { key: 'v', label: 'เลข V / S / Q', defaultDir: 'desc' },
   { key: 'job', label: 'เลขที่งาน', defaultDir: 'desc' },
   { key: 'start', label: 'วันที่เริ่ม', defaultDir: 'desc' },
 ]
@@ -19,10 +19,10 @@ export function parseSort(sort?: string, dir?: string): { key: SortKey; dir: Sor
 /** เลข V หรือ S จากรหัสงานก่อน แล้วค่อยดูจากชื่องาน เช่น "A6912-02 (V113)" → 113, "A6812-02 (S079)" → 79 */
 export function vNumber(code: string, name = ''): number | null {
   for (const text of [code, name]) {
-    const m = /\(\s*[VS]\s*-?\s*(\d+)\s*\)/i.exec(text)
+    const m = /\(\s*[VSQ]\s*-?\s*(\d+)\s*\)/i.exec(text)
     if (m) return Number(m[1])
   }
-  const bare = /(?:^|[^A-Z0-9])[VS]\s*-?\s*(\d+)\b/i.exec(code)
+  const bare = /(?:^|[^A-Z0-9])[VSQ]\s*-?\s*(\d+)\b/i.exec(code)
   return bare ? Number(bare[1]) : null
 }
 

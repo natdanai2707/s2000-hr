@@ -16,7 +16,7 @@ export interface NoticePerson {
 
 export interface JobNotice {
   code: string | null
-  version: string | null // เช่น V107 ต่อท้ายรหัสงานในวงเล็บ "A6911-05(V107)"
+  version: string | null // เช่น V107 S079 Q011 ต่อท้ายรหัสงานในวงเล็บ "A6911-05(V107)"
   title: string | null // ชื่องานไม่รวมเลข V
   customer_hint: string | null // ชื่อลูกค้าแบบย่อในวงเล็บท้ายบรรทัด
   people: NoticePerson[]
@@ -50,9 +50,12 @@ function stripBullet(line: string): string {
   return line.replace(/^\s*(?:[-–—•·*]|\d+[.)])\s*/, '').trim()
 }
 
+// ข้อความที่พิมพ์ต่อกันบรรทัดเดียว "แจ้ง เปิด Job - D6912-02(Q011) งาน... - ผู้รับผิดชอบ ก - จัดซื้อ ข" แยกเป็นบรรทัดก่อน
+const INLINE_SPLIT = /\s+[-–—•]\s+(?=ผู้รับผิดชอบ|ผู้จัดการโครงการ|ผู้ควบคุมงาน|PM[\s:]|ฝ่ายจัดซื้อ|จัดซื้อ|วิศวกร|หัวหน้า|โฟร์แมน|โฟแมน|foreman|ฝ่ายบัญชี|บัญชี|[A-Z]{1,4}\d{3,6}-\d)/gi
+
 export function parseJobNotice(text: string): JobNotice {
   const notice: JobNotice = { code: null, version: null, title: null, customer_hint: null, people: [] }
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of text.replace(INLINE_SPLIT, '\n- ').split(/\r?\n/)) {
     const line = stripBullet(raw)
     if (!line || line.startsWith('@')) continue
 
@@ -67,7 +70,7 @@ export function parseJobNotice(text: string): JobNotice {
     if (m) {
       notice.code = m[1].toUpperCase()
       let rest = line.slice((m.index ?? 0) + m[0].length).trim()
-      const v = rest.match(/^\(?\s*(V\s*\d+[A-Z]?)\s*\)?/i)
+      const v = rest.match(/^\(?\s*([VSQ]\s*\d+[A-Z]?)\s*\)?/i)
       if (v) {
         notice.version = v[1].replace(/\s+/g, '').toUpperCase()
         rest = rest.slice(v[0].length).trim()
@@ -124,21 +127,40 @@ export function matchProfile<T extends { id: string; full_name: string; role: st
 }
 
 // ชื่อลูกค้าเต็มจากไฟล์ BOQ: หาเซลล์ที่มีชื่อย่อในวงเล็บ แล้วเลือกเซลล์ที่ดูเป็นชื่อบริษัทที่สุด
+// ชื่อย่อแบบ "NER บจก.นอร์ทอีสฯ" ไม่ตรงกับเซลล์ไหนทั้งก้อน ลองทีละคำ (ตัดคำนำหน้าบริษัทและ ฯ) แต่รับเฉพาะเซลล์ที่เป็นชื่อบริษัท
 export function customerFromCells(hint: string | null, cells: string[]): string | null {
   if (!hint) return null
+  const whole = bestCustomerCell(hint, cells, false)
+  if (whole) return whole
+  const parts = hint
+    .split(/\s+/)
+    .map(t => t.replace(/^(บจก|หจก|บริษัท|บมจ)\.?/, '').replace(/ฯ+$/, '').trim())
+    .filter(t => t.length >= 4 && t !== hint.trim())
+    .sort((a, b) => b.length - a.length)
+  for (const part of parts) {
+    const hit = bestCustomerCell(part, cells, true)
+    if (hit) return hit
+  }
+  return null
+}
+
+const COMPANY_RE = /จำกัด|บจก|หจก|มหาชน|co\.?,?\s*ltd|limited/i
+
+function bestCustomerCell(hint: string, cells: string[], companyOnly: boolean): string | null {
   const h = hint.replace(/\s+/g, '')
   if (h.length < 2) return null
   const seen = new Map<string, number>()
   for (const c of cells) {
     const v = c.replace(/\s+/g, ' ').trim()
     if (v.length > 80 || !v.replace(/\s+/g, '').includes(h)) continue
+    if (companyOnly && !COMPANY_RE.test(v)) continue
     seen.set(v, (seen.get(v) ?? 0) + 1)
   }
   let best: string | null = null
   let bestScore = -Infinity
   for (const [v, count] of seen) {
     let score = count
-    if (/จำกัด|บจก|หจก|มหาชน|co\.?,?\s*ltd|limited/i.test(v)) score += 10
+    if (COMPANY_RE.test(v)) score += 10
     if (/จำกัด|limited|ltd/i.test(v)) score += 2 // ชื่อเต็มแบบที่ใช้ในเอกสารภาษี ดีกว่าตัวย่อ บจก.
     if (/งาน|โครงการ|ราคา|BOQ/i.test(v)) score -= 8
     score -= v.length / 100
@@ -148,4 +170,18 @@ export function customerFromCells(hint: string | null, cells: string[]): string 
     }
   }
   return best
+}
+
+// ข้อความแจ้งเปิดงานหรือเพิ่มแผนก ต้องมีรหัสงาน และมีคำว่าเปิด Job หรือมีชื่อผู้รับผิดชอบ
+export function isJobNotice(text: string | null | undefined): boolean {
+  if (!text) return false
+  const n = parseJobNotice(text)
+  if (!n.code || !n.title) return false
+  return /เปิด\s*(job|จ็อบ|งาน)|เพิ่มแผนก/i.test(text) || n.people.length > 0
+}
+
+// ข้อความเดียวอาจแจ้งหลายงาน แยกที่หัว "แจ้ง เปิด Job" แต่ละช่วงเป็นหนึ่งงาน
+export function splitJobNotices(text: string): string[] {
+  const parts = text.split(/(?=แจ้ง\s*(?:เปิด|เพิ่ม))/).map(s => s.trim()).filter(Boolean)
+  return parts.filter(isJobNotice)
 }

@@ -8,6 +8,7 @@ import { CloseoutTags } from '@/components/app/closeout-tags'
 import { FINISHED_STATUSES, closeoutWarnings, isFinished, type CloseoutFigures } from '@/lib/closeout'
 import { SORTS, parseSort, sortProjects, type SortKey } from '@/lib/project/sort'
 import { cn } from '@/lib/utils'
+import { loadJobInbox } from '@/lib/line/jobs-load'
 
 type Row = { id: string; code: string; name: string; customer_name: string | null; status: string; contract_value: number; start_date: string | null; planned_end_date: string | null; created_at: string; branches: unknown }
 
@@ -38,10 +39,17 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     return `/projects?sort=${key}${dir === def ? '' : `&dir=${dir}`}`
   }
   const canCreate = ['management', 'admin', 'project_manager'].includes(user.profile.role)
+  const lineWaiting = canCreate ? (await loadJobInbox(30)).cards.filter(c => !c.handled).length : 0
 
   return (
     <div>
       <PageHeader title="โครงการ" actions={canCreate ? <Button asChild><Link href="/projects/new">สร้างโครงการ</Link></Button> : undefined} />
+      {lineWaiting > 0 && (
+        <Link href="/projects/new" className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-md border border-border border-l-4 border-l-primary bg-card px-4 py-2 hover:bg-muted/40">
+          <span>มีงานแจ้งเปิดจากไลน์ <span className="font-bold">{lineWaiting} งาน</span> รอเปิดในระบบ</span>
+          <span className="shrink-0 text-sm font-semibold text-primary">ดูและเปิดงาน</span>
+        </Link>
+      )}
       {!projects?.length ? (
         <EmptyState title="ยังไม่มีโครงการ" />
       ) : (
