@@ -164,7 +164,7 @@ export default async function LineInboxPage({ searchParams }: { searchParams: Pr
         </div>
       )}
       {lineGroups && lineGroups.groups.some(g => !g.left_at) && (
-        <details className="mt-8 rounded-md border border-border bg-card">
+        <details className="mt-8 rounded-md border border-border bg-card" open={lineGroups.groups.some(g => !g.left_at && !g.purpose)}>
           <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold">กลุ่มไลน์ที่บอทอยู่</summary>
           <div className="space-y-2 border-t border-border p-3">
             <p className="text-sm text-muted-foreground">
@@ -173,7 +173,9 @@ export default async function LineInboxPage({ searchParams }: { searchParams: Pr
             </p>
             {lineGroups.groups.filter(g => !g.left_at).map(g => (
               <div key={g.group_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-                <span className="min-w-0 truncate">{g.name ?? 'ไม่ทราบชื่อกลุ่ม'}</span>
+                <span className="min-w-0 truncate">
+                  {g.name ?? 'ไม่ทราบชื่อกลุ่ม'}
+                </span>
                 <LineGroupPurpose groupId={g.group_id} purpose={g.purpose} />
               </div>
             ))}

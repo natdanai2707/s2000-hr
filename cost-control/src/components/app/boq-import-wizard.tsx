@@ -28,6 +28,7 @@ export function BoqImportWizard({
   currentContract,
   initialFile,
   suggestedSetLabel = 'งานเพิ่ม 1',
+  onImported,
 }: {
   projectId: string
   hasConfirmed: boolean
@@ -36,6 +37,8 @@ export function BoqImportWizard({
   initialFile?: File | null
   // ชื่อชุดถัดไปสำหรับ BOQ งานเพิ่ม เช่น "งานเพิ่ม 2"
   suggestedSetLabel?: string
+  // นำเข้าหลายไฟล์ต่อกัน (เช่นไฟล์จากไลน์): เรียกแทนการไปหน้า BOQ
+  onImported?: (versionId: string) => void | Promise<void>
 }) {
   const router = useRouter()
   const [type, setType] = useState<BoqVersionType>(initialType)
@@ -149,6 +152,10 @@ export function BoqImportWizard({
     }
     if (res.data.contract_error) {
       setError(`นำเข้า BOQ แล้ว แต่บันทึกมูลค่าสัญญาไม่สำเร็จ: ${res.data.contract_error} แก้ได้ที่หน้าแก้ไขโครงการ`)
+      return
+    }
+    if (onImported) {
+      await onImported(res.data.version_id)
       return
     }
     router.push(`/projects/${projectId}/boq/${res.data.version_id}`)

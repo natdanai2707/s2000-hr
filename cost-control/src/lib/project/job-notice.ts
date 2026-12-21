@@ -20,7 +20,11 @@ export interface JobNotice {
   title: string | null // ชื่องานไม่รวมเลข V
   customer_hint: string | null // ชื่อลูกค้าแบบย่อในวงเล็บท้ายบรรทัด
   people: NoticePerson[]
+  items: string[] // รายการงานย่อยใต้รหัสงาน เช่น "1.งานผนังกันสาด" ใช้ตั้งชื่อชุด BOQ งานเพิ่ม
+  reuse: boolean // "ใช้ Job เดิม" เพิ่มงานในโครงการที่เปิดแล้ว ไม่เปิดโครงการใหม่
 }
+
+const REUSE_RE = /job\s*เดิม|ใช้\s*(?:งาน|รหัส)\s*เดิม|เพิ่มงาน|งานเพิ่ม/i
 
 const CODE_RE = /\b([A-Z]{1,4}\d{3,6}-\d{1,4})\b/i
 // คำที่บอกหน้าที่ เรียงจากคำยาวไปสั้น ให้ "ผู้จัดการโครงการ" ไม่ถูกจับเป็น "จัดการ"
@@ -54,7 +58,7 @@ function stripBullet(line: string): string {
 const INLINE_SPLIT = /\s+[-–—•]\s+(?=ผู้รับผิดชอบ|ผู้จัดการโครงการ|ผู้ควบคุมงาน|PM[\s:]|ฝ่ายจัดซื้อ|จัดซื้อ|วิศวกร|หัวหน้า|โฟร์แมน|โฟแมน|foreman|ฝ่ายบัญชี|บัญชี|[A-Z]{1,4}\d{3,6}-\d)/gi
 
 export function parseJobNotice(text: string): JobNotice {
-  const notice: JobNotice = { code: null, version: null, title: null, customer_hint: null, people: [] }
+  const notice: JobNotice = { code: null, version: null, title: null, customer_hint: null, people: [], items: [], reuse: REUSE_RE.test(text) }
   for (const raw of text.replace(INLINE_SPLIT, '\n- ').split(/\r?\n/)) {
     const line = stripBullet(raw)
     if (!line || line.startsWith('@')) continue
@@ -67,6 +71,12 @@ export function parseJobNotice(text: string): JobNotice {
     }
 
     const m = !notice.code ? line.match(CODE_RE) : null
+    // บรรทัดหลังรหัสงานที่ไม่ใช่ชื่อคน คือรายการงานย่อย ข้ามหมายเหตุที่ขึ้นต้นด้วย *
+    if (!m && notice.code && !line.startsWith('*')) {
+      const item = line.replace(/\s*(ค่ะ|คะ|ครับ)\s*$/, '').trim()
+      if (item) notice.items.push(item)
+      continue
+    }
     if (m) {
       notice.code = m[1].toUpperCase()
       let rest = line.slice((m.index ?? 0) + m[0].length).trim()
@@ -177,7 +187,7 @@ export function isJobNotice(text: string | null | undefined): boolean {
   if (!text) return false
   const n = parseJobNotice(text)
   if (!n.code || !n.title) return false
-  return /เปิด\s*(job|จ็อบ|งาน)|เพิ่มแผนก/i.test(text) || n.people.length > 0
+  return /เปิด\s*(job|จ็อบ|งาน)|เพิ่มแผนก/i.test(text) || n.reuse || n.people.length > 0
 }
 
 // ข้อความเดียวอาจแจ้งหลายงาน แยกที่หัว "แจ้ง เปิด Job" แต่ละช่วงเป็นหนึ่งงาน

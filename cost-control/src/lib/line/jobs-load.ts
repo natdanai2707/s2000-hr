@@ -1,8 +1,7 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fileName, loadLineGroups, selectRows, sign, type LineFile } from './load'
-import { groupJobNotices, isSpreadsheet, type JobCard, type JobLineRow } from './jobs'
-import { normalizeProjectCode } from '@/lib/project/job-notice'
+import { groupJobNotices, isSpreadsheet, markOpened, type JobCard, type JobLineRow, type ProjectRef } from './jobs'
 
 // งานรอเปิดจากไลน์ อ่านผ่าน service role หลังหน้าเว็บตรวจบทบาทผู้เปิดงานแล้ว (ผู้จัดการโครงการไม่มีสิทธิ์อ่านตารางไลน์โดยตรง)
 export const JOB_OPENERS = ['management', 'admin', 'project_manager'] as const
@@ -10,6 +9,7 @@ export const JOB_OPENERS = ['management', 'admin', 'project_manager'] as const
 export interface JobFile extends LineFile {
   spreadsheet: boolean
   total: number | null
+  handled: boolean // นำเข้าหรือเก็บกับโครงการแล้ว
 }
 
 export interface JobInboxCard extends Omit<JobCard, 'files'> {
@@ -31,20 +31,13 @@ function toJobFile(r: JobLineRow, urls: Map<string, string>): JobFile {
     doc_page: r.doc_page ?? null,
     spreadsheet: isSpreadsheet(r),
     total: r.doc_total == null ? null : Number(r.doc_total),
+    handled: !!r.handled_at,
   }
 }
 
-// งานที่เปิดโครงการแล้ว (เปิดจากไลน์ หรือวางข้อความเปิดเอง) นับว่าจัดการแล้ว ไม่ต้องเปิดซ้ำ
-async function openedCodes(): Promise<Map<string, string>> {
-  const { data } = await createAdminClient().from('projects').select('id, code').limit(5000)
-  return new Map((data ?? []).map(p => [normalizeProjectCode(p.code as string), p.id as string]))
-}
-
-function markOpened(cards: JobCard[], opened: Map<string, string>): JobCard[] {
-  return cards.map(c => {
-    const id = opened.get(normalizeProjectCode(c.code))
-    return id ? { ...c, handled: true, project_id: id } : c
-  })
+async function loadProjects(): Promise<ProjectRef[]> {
+  const { data } = await createAdminClient().from('projects').select('id, code, name, created_at').limit(5000)
+  return (data ?? []) as ProjectRef[]
 }
 
 async function toCards(cards: JobCard[], names: Map<string, string | null>): Promise<JobInboxCard[]> {
@@ -61,7 +54,7 @@ export async function loadJobInbox(days = 30): Promise<{ cards: JobInboxCard[]; 
   const [res, { groups, jobs }, opened] = await Promise.all([
     selectRows<JobLineRow>(cols => db.from('line_messages').select(cols).gte('sent_at', since).order('sent_at', { ascending: false }).limit(2000), PROJECT_COL),
     loadLineGroups(db),
-    openedCodes(),
+    loadProjects(),
   ])
   if (!res.ok) return { cards: [], configured: false }
   const cards = markOpened(groupJobNotices(res.rows, jobs).cards, opened)
@@ -84,7 +77,7 @@ export async function loadJobCard(key: string): Promise<{ card: JobInboxCard; ot
       ? selectRows<JobLineRow>(cols => db.from('line_messages').select(cols).eq('group_id', notice.group_id!).gte('sent_at', from).lte('sent_at', to).limit(500), PROJECT_COL)
       : Promise.resolve({ rows: [notice], documents: true, ok: true }),
     loadLineGroups(db),
-    openedCodes(),
+    loadProjects(),
   ])
   const grouped = groupJobNotices(around.rows, jobs)
   const cards = markOpened(grouped.cards, opened)
@@ -115,7 +108,7 @@ export async function loadProjectLineFiles(projectId: string): Promise<JobFile[]
   const db = createAdminClient()
   const { data, error } = await db
     .from('line_messages')
-    .select('id, file_path, file_name, content_type, fetch_error, doc_kind, doc_no, doc_page, doc_total, sent_at')
+    .select('id, file_path, file_name, content_type, fetch_error, doc_kind, doc_no, doc_page, doc_total, sent_at, handled_at')
     .eq('project_id', projectId)
     .neq('kind', 'text')
     .order('sent_at')

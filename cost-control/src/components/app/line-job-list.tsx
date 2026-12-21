@@ -13,7 +13,7 @@ export function LineJobList({ cards }: { cards: JobInboxCard[] }) {
   return (
     <section className="mb-6 space-y-2">
       <h2>
-        งานแจ้งเปิดจากไลน์ <span className="text-sm font-normal text-muted-foreground">{waiting.length ? `รอเปิด ${waiting.length} งาน` : 'เปิดครบแล้ว'}</span>
+        งานแจ้งจากไลน์ <span className="text-sm font-normal text-muted-foreground">{waiting.length ? `รอจัดการ ${waiting.length} งาน` : 'จัดการครบแล้ว'}</span>
       </h2>
       {waiting.map(c => (
         <div key={c.key} className="space-y-2 rounded-md border border-border border-l-4 border-l-primary bg-card p-3">
@@ -21,10 +21,13 @@ export function LineJobList({ cards }: { cards: JobInboxCard[] }) {
             {c.sender_name ?? 'ไม่ทราบชื่อ'} · {fmt.format(new Date(c.sent_at))}
             {c.group_name ? ` · ${c.group_name}` : ''}
           </div>
+          {c.mode === 'existing' && <div className="text-xs font-semibold text-primary">งานเพิ่มในโครงการเดิม</div>}
+          {c.mode === 'new' && c.reuse && <div className="text-xs font-semibold text-warning-fg">ข้อความบอกว่าใช้ Job เดิม แต่ไม่พบรหัสนี้ในระบบ ตรวจรหัสงานก่อนเปิด</div>}
           <div>
             <span className="font-bold">{c.code}</span> <span className="font-semibold">{c.name}</span>
             {c.customer_hint && <span className="text-muted-foreground"> ({c.customer_hint})</span>}
           </div>
+          {c.items.length > 0 && <div className="text-sm">{c.items.join(' · ')}</div>}
           {c.people.length > 0 && <div className="text-sm text-muted-foreground">{c.people.map(p => `${p.label} ${p.name}`).join(' · ')}</div>}
           <div className="text-sm">
             {c.files.length === 0
@@ -38,7 +41,11 @@ export function LineJobList({ cards }: { cards: JobInboxCard[] }) {
           <div className="flex flex-wrap justify-end gap-2">
             <LineJobSkip ids={[c.notice_id]} skipped={false} />
             <Button asChild size="sm">
-              <Link href={`/projects/new?line=${c.key}`}>เปิดงานนี้</Link>
+              {c.mode === 'existing' && c.project_id ? (
+                <Link href={`/projects/${c.project_id}/boq/import?line=${c.key}`}>เพิ่ม BOQ งานเพิ่ม</Link>
+              ) : (
+                <Link href={`/projects/new?line=${c.key}`}>เปิดงานนี้</Link>
+              )}
             </Button>
           </div>
         </div>
