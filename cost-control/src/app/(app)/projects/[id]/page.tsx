@@ -20,6 +20,7 @@ import { Meter, projectFlags } from '@/components/app/cost-overview'
 import { Icon } from '@/components/app/icons'
 import { closeoutWarnings, isFinished } from '@/lib/closeout'
 import { cn } from '@/lib/utils'
+import { loadProjectLineFiles } from '@/lib/line/jobs-load'
 
 const TABS = ['overview', 'boq', 'buy', 'income', 'team'] as const
 type Tab = (typeof TABS)[number]
@@ -47,7 +48,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const direct = usesDirectPurchase(settings, user.profile.role)
   const needItems = (tab === 'overview' || tab === 'boq') && !!s.confirmed_version_id
 
-  const [{ data: branch }, { data: versions }, { data: items }, { data: sections }, { data: prs }, { data: allProfiles }, { data: draftBoq }] = await Promise.all([
+  const [{ data: branch }, { data: versions }, { data: items }, { data: sections }, { data: prs }, { data: allProfiles }, { data: draftBoq }, lineFiles] = await Promise.all([
     supabase.from('branches').select('name').eq('id', s.branch_id).maybeSingle(),
     tab === 'boq' ? supabase.from('boq_versions').select('*').eq('project_id', id).order('version_no', { ascending: false }) : Promise.resolve({ data: null }),
     needItems ? supabase.from('v_boq_item_costs').select('*').eq('boq_version_id', s.confirmed_version_id!) : Promise.resolve({ data: [] as BoqItemCost[] }),
@@ -68,6 +69,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     !s.confirmed_version_id
       ? supabase.from('boq_versions').select('id, version_no').eq('project_id', id).eq('status', 'draft').order('version_no', { ascending: false }).limit(1).maybeSingle()
       : Promise.resolve({ data: null }),
+    // PO ลูกค้าและ BOQ ที่ส่งมาในกลุ่มไลน์ตอนแจ้งเปิดงาน
+    tab === 'income' ? loadProjectLineFiles(id) : Promise.resolve([]),
   ])
 
   const role = user.profile.role
@@ -319,6 +322,22 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <EmptyState title="ยังไม่มีข้อมูลรายรับ" />
           )}
           {finished && <CloseoutTags warnings={warnings} billingHref={financeRole ? `/billing?project=${id}` : undefined} />}
+          {lineFiles.length > 0 && (
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-muted-foreground">เอกสารลูกค้าจากไลน์</h3>
+              <div className="divide-y divide-border rounded-md border border-border bg-card">
+                {lineFiles.map(f => (
+                  <a key={f.id} href={f.url ?? undefined} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-sm hover:bg-muted/40">
+                    <span className="min-w-0 truncate">
+                      <span className="mr-2 rounded-sm bg-muted px-1.5 text-xs font-semibold">{f.spreadsheet ? 'BOQ' : f.doc_kind === 'purchase_order' ? 'PO' : 'ไฟล์'}</span>
+                      {f.name}
+                    </span>
+                    {f.total != null && <span className="shrink-0 tabular-nums text-muted-foreground">{formatBaht(f.total)}</span>}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

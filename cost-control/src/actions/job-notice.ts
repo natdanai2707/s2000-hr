@@ -8,6 +8,7 @@ import { requireRole } from '@/lib/auth'
 import { readSheets } from '@/lib/boq/parse'
 import { parseJobNotice, projectCodeFromNotice, projectNameFromNotice, normalizeProjectCode, matchProfile, customerFromCells } from '@/lib/project/job-notice'
 import { ROLE_LABELS, type UserRole } from '@/lib/types'
+import { linkLineJob } from '@/lib/line/jobs-load'
 import { fail, type ActionResult } from './types'
 
 const OPENERS = ['management', 'admin', 'project_manager'] as const
@@ -122,6 +123,8 @@ export async function openJob(input: {
   branch_id: string
   start_date: string | null
   members: { user_id: string; role: UserRole }[]
+  // เปิดจากข้อความในไลน์: ข้อความแจ้ง (ถ้าแจ้งงานเดียวในข้อความ) และไฟล์ที่เลือก ผูกกับโครงการ
+  line_ids?: string[]
 }): Promise<ActionResult<{ id: string; warning: string | null }>> {
   const user = await requireRole([...OPENERS])
   const code = normalizeProjectCode(input.code)
@@ -147,6 +150,7 @@ export async function openJob(input: {
   const { error: memErr } = await createAdminClient()
     .from('project_members')
     .insert([...rows].map(([user_id, role]) => ({ project_id: id, user_id, role_in_project: role, created_by: user.id })))
+  if (input.line_ids?.length) await linkLineJob(input.line_ids, id, user.id)
   revalidatePath('/projects')
   revalidatePath('/')
   return { ok: true, data: { id, warning: memErr ? `เพิ่มสมาชิกโครงการไม่สำเร็จ (${memErr.message}) เพิ่มได้ที่หน้าโครงการ` : null } }

@@ -29,21 +29,37 @@ export interface InboxCard extends Omit<LineCard, 'main' | 'supporting'> {
 type Query = (cols: string) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 
 // ฐานข้อมูลที่ยังไม่ได้รัน SQL 0023 ไม่มีช่อง doc_* ถือว่าอ่านแล้วแต่ไม่รู้ชนิด จะแสดงเป็นเอกสารอื่นให้ตรวจเอง
-async function selectRows(q: Query): Promise<{ rows: LineMessageRow[]; documents: boolean; ok: boolean }> {
+// extra: ช่องจาก SQL รุ่นหลัง (เช่น project_id จาก 0024) ยังไม่ได้รันก็อ่านต่อได้โดยไม่มีช่องนั้น
+export async function selectRows<R extends LineMessageRow = LineMessageRow>(q: Query, extra = ''): Promise<{ rows: R[]; documents: boolean; ok: boolean }> {
+  if (extra) {
+    const withExtra = await q(`${BASE}, ${DOC}, ${extra}`)
+    if (!withExtra.error) return { rows: (withExtra.data ?? []) as R[], documents: true, ok: true }
+  }
   const full = await q(`${BASE}, ${DOC}`)
-  if (!full.error) return { rows: (full.data ?? []) as LineMessageRow[], documents: true, ok: true }
+  if (!full.error) return { rows: (full.data ?? []) as R[], documents: true, ok: true }
   const base = await q(BASE)
   if (base.error) return { rows: [], documents: false, ok: false }
-  return { rows: ((base.data ?? []) as LineMessageRow[]).map(r => ({ ...r, doc_read_at: r.sent_at })), documents: false, ok: true }
+  return { rows: ((base.data ?? []) as R[]).map(r => ({ ...r, doc_read_at: r.sent_at })), documents: false, ok: true }
 }
 
-async function sign(db: SupabaseClient, paths: string[]): Promise<Map<string, string>> {
+/** กลุ่มไลน์ที่บอทอยู่ และกลุ่มที่ตั้งเป็นกลุ่มเปิดงาน (ยังไม่ได้รัน SQL 0024 ไม่มีกลุ่มเปิดงาน) */
+export async function loadLineGroups(db: SupabaseClient): Promise<{ groups: { group_id: string; name: string | null; purpose: string | null; left_at: string | null }[]; jobs: Set<string>; purposes: boolean }> {
+  const full = await db.from('line_groups').select('group_id, name, purpose, left_at')
+  if (!full.error) {
+    const groups = (full.data ?? []) as { group_id: string; name: string | null; purpose: string | null; left_at: string | null }[]
+    return { groups, jobs: new Set(groups.filter(g => g.purpose === 'jobs').map(g => g.group_id)), purposes: true }
+  }
+  const { data } = await db.from('line_groups').select('group_id, name, left_at')
+  return { groups: ((data ?? []) as { group_id: string; name: string | null; left_at: string | null }[]).map(g => ({ ...g, purpose: null })), jobs: new Set(), purposes: false }
+}
+
+export async function sign(db: SupabaseClient, paths: string[]): Promise<Map<string, string>> {
   if (!paths.length) return new Map()
   const { data } = await db.storage.from('project-files').createSignedUrls(paths, 3600)
   return new Map((data ?? []).flatMap(d => (d.signedUrl && d.path ? [[d.path, d.signedUrl] as const] : [])))
 }
 
-function fileName(r: LineMessageRow) {
+export function fileName(r: LineMessageRow) {
   if (r.file_name) return r.file_name
   const ext = r.content_type?.includes('pdf') ? 'pdf' : r.content_type?.includes('png') ? 'png' : 'jpg'
   const label = r.doc_no ? r.doc_no.replace(/[^\p{L}\p{N}-]+/gu, '_') : `line-${r.id.slice(0, 8)}`
@@ -70,13 +86,14 @@ async function withUrls(db: SupabaseClient, cards: LineCard[]): Promise<(Omit<In
 export async function loadLineInbox(days = 30): Promise<{ cards: InboxCard[]; configured: boolean; documents: boolean; unread: number }> {
   const db = createAdminClient()
   const since = new Date(Date.now() - days * 86400000).toISOString()
-  const [res, { data: groups }] = await Promise.all([
+  const [res, { groups, jobs }] = await Promise.all([
     selectRows(cols => db.from('line_messages').select(cols).gte('sent_at', since).order('sent_at', { ascending: false }).limit(2000)),
-    db.from('line_groups').select('group_id, name'),
+    loadLineGroups(db),
   ])
   if (!res.ok) return { cards: [], configured: false, documents: false, unread: 0 }
-  const names = new Map((groups ?? []).map(g => [g.group_id as string, g.name as string | null]))
-  const cards = await withUrls(db, groupLineDocuments(res.rows))
+  const names = new Map(groups.map(g => [g.group_id, g.name]))
+  // กลุ่มเปิดงานส่ง BOQ และ PO ลูกค้า ไม่ใช่เอกสารจัดซื้อ ไปอยู่ที่หน้าสร้างโครงการแทน
+  const cards = await withUrls(db, groupLineDocuments(res.rows.filter(r => !r.group_id || !jobs.has(r.group_id))))
   return {
     configured: true,
     documents: res.documents,

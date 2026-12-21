@@ -4,6 +4,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { analysisEnabled, anthropicClient, CLAUDE_MODEL, describeApiError } from '@/lib/anthropic'
 import { DOCUMENT_KINDS } from '@/lib/purchase/extract'
+import { isSpreadsheet } from './jobs'
 
 // อ่านหัวเอกสารที่ส่งเข้ากลุ่มไลน์: ชนิด เลขที่ เลขงาน ผู้ขาย และเลขเอกสารอื่นที่อ้างถึง
 // ใช้จัดชุดในกล่องไลน์เท่านั้น ยังไม่อ่านรายการสินค้า (อ่านเต็มตอนผู้ใช้กดบันทึก)
@@ -74,9 +75,14 @@ export async function identifyLineMessages(db: SupabaseClient, ids: string[]): P
         .is('doc_read_at', null)
         .not('file_path', 'is', null)
         .or(`doc_reading_since.is.null,doc_reading_since.lt.${stale}`)
-        .select('file_path, content_type')
+        .select('file_path, file_name, content_type')
         .maybeSingle()
       if (!claimed) return
+      // ไฟล์ Excel (BOQ) ไม่ต้องให้ Claude คัดแยก อ่านตอนนำเข้า BOQ
+      if (isSpreadsheet(claimed as { content_type: string | null; file_name: string | null })) {
+        await db.from('line_messages').update({ doc_kind: 'other', doc_read_at: new Date().toISOString(), doc_reading_since: null }).eq('id', id)
+        return
+      }
       const { data: blob, error } = await db.storage.from('project-files').download(claimed.file_path as string)
       const outcome: IdentifyOutcome = error || !blob
         ? { status: 'failed', reason: `เปิดไฟล์ไม่ได้: ${error?.message ?? 'ไม่พบไฟล์'}` }

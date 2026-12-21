@@ -1,6 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { acceptedFile, chatId, type LineEvent } from './events'
+import { isJobNotice } from '@/lib/project/job-notice'
 
 const API = 'https://api.line.me/v2/bot'
 const DATA_API = 'https://api-data.line.me/v2/bot'
@@ -58,12 +59,31 @@ async function storeContent(db: SupabaseClient, e: LineEvent, ext: string, fallb
     return { error: `ดึงไฟล์จากไลน์ไม่สำเร็จ: ${(err as Error).message}` }
   }
   if (!res.ok) return { error: `ดึงไฟล์จากไลน์ไม่สำเร็จ (HTTP ${res.status})` }
-  const type = res.headers.get('content-type')?.split(';')[0] || fallbackType
+  // ไฟล์ Excel ไลน์มักส่งชนิดเป็น octet-stream ใช้ชนิดตามนามสกุลแทน
+  const header = res.headers.get('content-type')?.split(';')[0]
+  const type = ext === 'xlsx' || ext === 'xlsm' || !header ? fallbackType : header
   const realExt = type === 'image/png' ? 'png' : type === 'application/pdf' ? 'pdf' : type.startsWith('image/') ? 'jpg' : ext
   const month = new Date(e.timestamp).toISOString().slice(0, 7)
   const path = `line/${month}/${m.id}.${realExt}`
   const { error } = await db.storage.from('project-files').upload(path, Buffer.from(await res.arrayBuffer()), { contentType: type, upsert: true })
   return error ? { error: `เก็บไฟล์ไม่สำเร็จ: ${error.message}` } : { path, type }
+}
+
+// กลุ่มใหม่ที่ยังไม่กำหนดหน้าที่ ได้รับข้อความแจ้งเปิด Job ตั้งเป็นกลุ่มเปิดงาน
+// กลุ่มที่ใช้มาก่อนหน้า (มีข้อความเก่ากว่า 1 วัน) ไม่เปลี่ยนเอง กันกลุ่มจัดซื้อที่มีคนส่งแจ้งเปิดงานเข้ามากลายเป็นกลุ่มเปิดงาน
+// ชื่อกลุ่มมีคำว่าเปิดงานหรือ job ตั้งให้เลย ผู้ดูแลเปลี่ยนเองได้ที่หน้าเอกสารจากไลน์
+async function claimJobGroup(db: SupabaseClient, gid: string, sentAt: string) {
+  const { data: g, error } = await db.from('line_groups').select('purpose, name').eq('group_id', gid).maybeSingle()
+  if (error || !g || g.purpose) return
+  if (!/เปิด\s*(งาน|job)|job/i.test((g.name as string | null) ?? '')) {
+    const { count } = await db
+      .from('line_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('group_id', gid)
+      .lt('sent_at', new Date(Date.parse(sentAt) - 24 * 3600000).toISOString())
+    if (count !== 0) return
+  }
+  await db.from('line_groups').update({ purpose: 'jobs' }).eq('group_id', gid).is('purpose', null)
 }
 
 function allowed(e: LineEvent): boolean {
@@ -127,6 +147,7 @@ export async function ingestLineEvents(db: SupabaseClient, events: LineEvent[]):
       const { data: inserted, error } = await db.from('line_messages').upsert(row, { onConflict: 'message_id', ignoreDuplicates: true }).select('id')
       if (error) console.error('line ingest insert failed', error.message)
       else if (row.file_path) stored.push(...(inserted ?? []).map(r => r.id as string))
+      if (!error && gid && kind === 'text' && isJobNotice(row.text as string)) await claimJobGroup(db, gid, row.sent_at as string)
     } catch (err) {
       console.error('line ingest failed', (err as Error).message)
     }

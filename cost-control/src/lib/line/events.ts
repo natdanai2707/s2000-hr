@@ -32,9 +32,11 @@ export interface LineWebhookBody {
 
 export const chatId = (s: LineSource | undefined): string | null => s?.groupId ?? s?.roomId ?? null
 
-// ไฟล์ที่ระบบอ่านเป็นเอกสารจัดซื้อได้ ไฟล์อื่น (Excel Word) เก็บข้อความไว้แต่ไม่ดึงไฟล์
+// ไฟล์ที่เก็บไว้: PDF และรูป (เอกสารจัดซื้อ PO ลูกค้า) กับ Excel .xlsx (BOQ ในกลุ่มเปิดงาน) ไฟล์อื่นไม่ดึง
 export function acceptedFile(name: string | undefined): { ext: string; type: string } | null {
   const ext = (name ?? '').toLowerCase().split('.').pop() ?? ''
+  if (ext === 'xlsx') return { ext, type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+  if (ext === 'xlsm') return { ext, type: 'application/vnd.ms-excel.sheet.macroEnabled.12' }
   if (ext === 'pdf') return { ext, type: 'application/pdf' }
   if (ext === 'jpg' || ext === 'jpeg') return { ext: 'jpg', type: 'image/jpeg' }
   if (ext === 'png') return { ext, type: 'image/png' }
