@@ -1,7 +1,8 @@
 // จัดข้อความแจ้งเปิด Job จากกลุ่มไลน์เป็นงานรอเปิด พร้อมไฟล์ BOQ และ PO ลูกค้าที่ส่งตามมา
 // ไฟล์ไปอยู่กับงานที่ชื่อไฟล์ตรงกับชื่องานมากที่สุด ถ้าชื่อไม่บอก ใช้ข้อความแจ้งล่าสุดก่อนหน้าในกลุ่มเดียวกัน
-import { parseJobNotice, projectCodeFromNotice, projectNameFromNotice, splitJobNotices, type NoticePerson } from '@/lib/project/job-notice'
+import { normalizeProjectCode, parseJobNotice, projectCodeFromNotice, projectNameFromNotice, splitJobNotices, type NoticePerson } from '@/lib/project/job-notice'
 import type { LineMessageRow } from './batches'
+import { matchProjectByJob } from '@/lib/purchase/job'
 
 export interface JobLineRow extends LineMessageRow {
   project_id?: string | null
@@ -20,6 +21,10 @@ export interface JobCard {
   name: string
   customer_hint: string | null
   people: NoticePerson[]
+  items: string[]
+  reuse: boolean // ข้อความบอกว่าใช้ Job เดิม
+  // new = เปิดโครงการใหม่, existing = รหัสนี้มีโครงการอยู่แล้วก่อนแจ้ง เพิ่ม BOQ งานเพิ่มในโครงการเดิม
+  mode: 'new' | 'existing'
   files: JobLineRow[]
   handled: boolean
   project_id: string | null
@@ -85,6 +90,9 @@ export function groupJobNotices(rows: JobLineRow[], jobGroups: Set<string>): { c
         name: projectNameFromNotice(n),
         customer_hint: n.customer_hint,
         people: n.people,
+        items: n.items,
+        reuse: n.reuse,
+        mode: 'new',
         files: [],
         handled: !!r.handled_at,
         project_id: r.project_id ?? null,
@@ -100,7 +108,7 @@ export function groupJobNotices(rows: JobLineRow[], jobGroups: Set<string>): { c
     let best: JobCard | null = null
     let bestScore = MATCH
     for (const c of near) {
-      const score = nameSimilarity(f.file_name ?? '', `${c.name} ${c.customer_hint ?? ''}`)
+      const score = Math.max(nameSimilarity(f.file_name ?? '', `${c.name} ${c.customer_hint ?? ''}`), ...c.items.map(i => nameSimilarity(f.file_name ?? '', i)))
       // ชื่อเหมือนกันเท่ากัน เลือกงานที่แจ้งก่อนไฟล์และใกล้ที่สุด
       const tie = (Date.parse(c.sent_at) <= t ? 0.01 : 0) - Math.abs(Date.parse(c.sent_at) - t) / (1000 * HOUR)
       if (score + tie > bestScore) {
@@ -118,4 +126,40 @@ export function groupJobNotices(rows: JobLineRow[], jobGroups: Set<string>): { c
     else loose.push(f)
   }
   return { cards: cards.reverse(), loose }
+}
+
+/** ชื่อชุด BOQ งานเพิ่มจากไฟล์: รายการงานย่อยในข้อความที่ชื่อตรงกับไฟล์ ถ้าไม่มีใช้ชื่อไฟล์ ตัดเลขลำดับ R1- และ (ok) ออก */
+export function setLabelFor(fileName: string, items: string[]): string {
+  let best: string | null = null
+  let bestScore = MATCH
+  for (const item of items) {
+    const score = nameSimilarity(fileName, item)
+    if (score > bestScore) {
+      best = item
+      bestScore = score
+    }
+  }
+  const label =
+    best ??
+    fileName
+      .replace(/\.[a-z0-9]{2,5}$/i, '')
+      .replace(/^\s*(?:R|rev|v)?\s*\d+\s*[-_.)]\s*/i, '')
+      .replace(/\(\s*ok\s*\)/gi, '')
+      .replace(/^\d{4}-\d{1,2}-\d{1,2}\s*/, '')
+  return label.replace(/\s+/g, ' ').trim().slice(0, 60)
+}
+
+export type ProjectRef = { id: string; code: string; name: string; created_at: string }
+
+// รหัสงานที่มีโครงการอยู่แล้ว: เปิดหลังข้อความแจ้ง (จากไลน์หรือวางข้อความเอง) นับว่าจัดการแล้ว
+// เปิดไว้ก่อนข้อความแจ้ง (ใช้ Job เดิม) เป็นงานเพิ่มในโครงการเดิม รอนำเข้า BOQ งานเพิ่ม
+export function markOpened(cards: JobCard[], projects: ProjectRef[]): JobCard[] {
+  return cards.map(c => {
+    const want = normalizeProjectCode(c.code)
+    const id = projects.find(p => normalizeProjectCode(p.code) === want)?.id ?? matchProjectByJob(c.code, projects)
+    const p = id ? projects.find(x => x.id === id) : null
+    if (!p) return c
+    if (Date.parse(p.created_at) >= Date.parse(c.sent_at) - 60000) return { ...c, handled: true, project_id: p.id }
+    return { ...c, mode: 'existing', project_id: p.id }
+  })
 }

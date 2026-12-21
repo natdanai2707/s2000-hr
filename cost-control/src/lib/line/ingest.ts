@@ -70,18 +70,18 @@ async function storeContent(db: SupabaseClient, e: LineEvent, ext: string, fallb
 }
 
 // กลุ่มใหม่ที่ยังไม่กำหนดหน้าที่ ได้รับข้อความแจ้งเปิด Job ตั้งเป็นกลุ่มเปิดงาน
-// กลุ่มที่ใช้มาก่อนหน้า (มีข้อความเก่ากว่า 1 วัน) ไม่เปลี่ยนเอง กันกลุ่มจัดซื้อที่มีคนส่งแจ้งเปิดงานเข้ามากลายเป็นกลุ่มเปิดงาน
+// กลุ่มที่ใช้มาก่อนหน้า (มีข้อความเก่ากว่า 1 วัน) และเคยมีใบสั่งซื้อ ใบแจ้งหนี้ ใบเสร็จ ไม่เปลี่ยนเอง กันกลุ่มจัดซื้อกลายเป็นกลุ่มเปิดงาน
 // ชื่อกลุ่มมีคำว่าเปิดงานหรือ job ตั้งให้เลย ผู้ดูแลเปลี่ยนเองได้ที่หน้าเอกสารจากไลน์
 async function claimJobGroup(db: SupabaseClient, gid: string, sentAt: string) {
   const { data: g, error } = await db.from('line_groups').select('purpose, name').eq('group_id', gid).maybeSingle()
   if (error || !g || g.purpose) return
   if (!/เปิด\s*(งาน|job)|job/i.test((g.name as string | null) ?? '')) {
-    const { count } = await db
-      .from('line_messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('group_id', gid)
-      .lt('sent_at', new Date(Date.parse(sentAt) - 24 * 3600000).toISOString())
-    if (count !== 0) return
+    const [{ count: old }, { count: purchases }] = await Promise.all([
+      db.from('line_messages').select('id', { count: 'exact', head: true }).eq('group_id', gid).lt('sent_at', new Date(Date.parse(sentAt) - 24 * 3600000).toISOString()),
+      db.from('line_messages').select('id', { count: 'exact', head: true }).eq('group_id', gid).in('doc_kind', ['purchase_order', 'invoice', 'receipt']),
+    ])
+    // กลุ่มเก่าที่เคยมีเอกสารจัดซื้อ คือกลุ่มจัดซื้อ ไม่เปลี่ยน
+    if (old !== 0 && purchases !== 0) return
   }
   await db.from('line_groups').update({ purpose: 'jobs' }).eq('group_id', gid).is('purpose', null)
 }

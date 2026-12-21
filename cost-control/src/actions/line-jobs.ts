@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { requireUser, hasRole } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { JOB_OPENERS } from '@/lib/line/jobs-load'
+import { JOB_OPENERS, linkLineJob } from '@/lib/line/jobs-load'
+import { createClient } from '@/lib/supabase/server'
 import { fail, type ActionResult } from './types'
 
 const uuid = (ids: string[]) => ids.filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 100)
@@ -33,5 +34,18 @@ export async function setLineGroupPurpose(groupId: string, purpose: 'jobs' | 'pu
   if (error) return fail(error.message.includes('purpose') ? 'ยังไม่ได้รัน SQL 0024 ใน Supabase' : error)
   revalidatePath('/line')
   revalidatePath('/projects/new')
+  return { ok: true, data: undefined }
+}
+
+/** ผูกไฟล์หรือข้อความจากไลน์กับโครงการเดิม (นำเข้า BOQ งานเพิ่มแล้ว หรือกดเสร็จ) ต้องเห็นโครงการนั้นตามสิทธิ์ของผู้ใช้ */
+export async function linkLineToProject(ids: string[], projectId: string): Promise<ActionResult> {
+  const user = await requireUser()
+  if (!hasRole(user.profile, [...JOB_OPENERS])) return { ok: false, error: 'ไม่มีสิทธิ์' }
+  const { data: project } = await (await createClient()).from('projects').select('id').eq('id', projectId).maybeSingle()
+  if (!project) return { ok: false, error: 'ไม่พบโครงการ' }
+  await linkLineJob(ids, projectId, user.id)
+  revalidatePath('/projects/new')
+  revalidatePath('/projects')
+  revalidatePath(`/projects/${projectId}`)
   return { ok: true, data: undefined }
 }

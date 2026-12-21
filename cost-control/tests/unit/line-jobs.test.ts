@@ -115,3 +115,44 @@ describe('ชื่อลูกค้าเต็มจากชื่อย่�
     expect(customerFromCells('XYZ บจก.ไม่มีในไฟล์ฯ', cells)).toBeNull()
   })
 })
+
+describe('ใช้ Job เดิม เพิ่มงานในโครงการที่เปิดแล้ว', () => {
+  const REUSE = `ใช้ Job เดิม นะคะ
+- A6906-06(V072) บ้านคุณสมมติ
+1.งานผนังกันสาดหลังบ้าน
+2.งานผนังทางเข้าออกครัว
+- ผู้รับผิดชอบ สมชาย
+- จัดซื้อ สมศรี ค่ะ
+** งานเสร็จเรียบร้อยแล้ว ค่ะ`
+
+  it('อ่านรายการงานย่อย และรู้ว่าเป็นงานเดิม', async () => {
+    const n = parseJobNotice(REUSE)
+    expect(n.reuse).toBe(true)
+    expect(n.title).toBe('บ้านคุณสมมติ')
+    expect(n.items).toEqual(['งานผนังกันสาดหลังบ้าน', 'งานผนังทางเข้าออกครัว'])
+    expect(isJobNotice(REUSE)).toBe(true)
+  })
+
+  it('โครงการเปิดไว้ก่อนแจ้ง เป็นงานเพิ่มในโครงการเดิม ไม่นับว่าจัดการแล้ว', async () => {
+    const { markOpened } = await import('@/lib/line/jobs')
+    const rows = [msg({ at: '07:05', text: REUSE }), file('R2- งานผนังทางเข้า-ออก ครัว (ok).xlsx', '07:06'), file('R3-งานผนังกันสาดหลังบ้าน.xlsx', '07:07')]
+    const { cards } = groupJobNotices(rows, new Set(['jobs']))
+    const old = [{ id: 'p1', code: 'A6906-06 (V072)', name: 'บ้านคุณสมมติ', created_at: '2026-07-01T00:00:00Z' }]
+    const [card] = markOpened(cards, old)
+    expect(card.mode).toBe('existing')
+    expect(card.project_id).toBe('p1')
+    expect(card.handled).toBe(false)
+    expect(card.files).toHaveLength(2)
+    // เปิดโครงการหลังข้อความแจ้ง = เปิดจากข้อความนี้แล้ว
+    const [opened] = markOpened(cards, [{ ...old[0], created_at: '2026-12-20T08:00:00Z' }])
+    expect(opened.handled).toBe(true)
+  })
+
+  it('ชื่อชุดงานเพิ่มจากรายการในข้อความ หรือจากชื่อไฟล์', async () => {
+    const { setLabelFor } = await import('@/lib/line/jobs')
+    const items = ['งานผนังกันสาดหลังบ้าน', 'งานผนังทางเข้าออกครัว']
+    expect(setLabelFor('R3-งานผนังกันสาดหลังบ้าน.xlsx', items)).toBe('งานผนังกันสาดหลังบ้าน')
+    expect(setLabelFor('R2- งานผนังทางเข้า-ออก ครัว (ok).xlsx', items)).toBe('งานผนังทางเข้าออกครัว')
+    expect(setLabelFor('R1-งานชั้นวางของโรงจอดรถ.xlsx', items)).toBe('งานชั้นวางของโรงจอดรถ')
+  })
+})

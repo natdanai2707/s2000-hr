@@ -46,8 +46,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <PageHeader title="โครงการ" actions={canCreate ? <Button asChild><Link href="/projects/new">สร้างโครงการ</Link></Button> : undefined} />
       {lineWaiting > 0 && (
         <Link href="/projects/new" className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-md border border-border border-l-4 border-l-primary bg-card px-4 py-2 hover:bg-muted/40">
-          <span>มีงานแจ้งเปิดจากไลน์ <span className="font-bold">{lineWaiting} งาน</span> รอเปิดในระบบ</span>
-          <span className="shrink-0 text-sm font-semibold text-primary">ดูและเปิดงาน</span>
+          <span>มีงานแจ้งจากไลน์ <span className="font-bold">{lineWaiting} งาน</span> รอเปิดงานหรือเพิ่ม BOQ</span>
+          <span className="shrink-0 text-sm font-semibold text-primary">ดูงานจากไลน์</span>
         </Link>
       )}
       {!projects?.length ? (

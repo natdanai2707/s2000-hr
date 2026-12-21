@@ -33,7 +33,8 @@ export function LineJobSkip({ ids, skipped }: { ids: string[]; skipped: boolean 
 
 /** ตั้งว่ากลุ่มไลน์ใช้ทำอะไร กลุ่มเปิดงานไม่ส่งไฟล์เข้ากล่องจัดซื้อ */
 export function LineGroupPurpose({ groupId, purpose }: { groupId: string; purpose: string | null }) {
-  const [value, setValue] = useState(purpose === 'jobs' ? 'jobs' : 'purchase')
+  const initial = purpose === 'jobs' || purpose === 'purchase' ? purpose : ''
+  const [value, setValue] = useState(initial)
   const [pending, start] = useTransition()
   const router = useRouter()
   const toast = useToast()
@@ -44,17 +45,19 @@ export function LineGroupPurpose({ groupId, purpose }: { groupId: string; purpos
       value={value}
       disabled={pending}
       onChange={e => {
-        const next = e.target.value as 'jobs' | 'purchase'
+        const next = e.target.value as 'jobs' | 'purchase' | ''
+        if (!next) return
         setValue(next)
         start(async () => {
           const res = await setLineGroupPurpose(groupId, next)
           if (!res.ok) {
-            setValue(purpose === 'jobs' ? 'jobs' : 'purchase')
+            setValue(initial)
             toast.show({ tone: 'danger', message: res.error })
           } else router.refresh()
         })
       }}
     >
+      {!initial && <option value="">ยังไม่ได้เลือก (นับเป็นกลุ่มจัดซื้อ)</option>}
       <option value="purchase">กลุ่มจัดซื้อ</option>
       <option value="jobs">กลุ่มแจ้งเปิดงาน</option>
     </Select>

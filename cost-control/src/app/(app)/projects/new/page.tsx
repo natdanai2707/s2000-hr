@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { requireRole } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader } from '@/components/app/common'
@@ -26,6 +26,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
     const found = await loadJobCard(lineKey)
     if (!found) notFound()
     const { card, others } = found
+    if (card.mode === 'existing' && card.project_id) redirect(`/projects/${card.project_id}/boq/import?line=${card.key}`)
     return (
       <div className="max-w-4xl">
         <PageHeader title="เปิดงานจากไลน์" subtitle={`${card.code} ${card.name}`} backHref="/projects/new" />
