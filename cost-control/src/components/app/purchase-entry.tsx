@@ -267,6 +267,19 @@ export function PurchaseEntry({
   const supportCount = view.filter(d => d.support).length
   const busy = docs.filter(d => d.status === 'queued' || d.status === 'reading').length
 
+  // บันทึกครบทุกใบแล้ว ย้ายชุดนี้ไปจัดการแล้วเอง ไม่ต้องกดปุ่ม
+  const autoMarked = useRef(false)
+  const allDone = !!lineSource && !lineSource.handled && busy === 0 && savedCount > 0 && savedCount + supportCount === docs.length
+  useEffect(() => {
+    if (!allDone || autoMarked.current || !lineSource) return
+    autoMarked.current = true
+    void markLineBatch(lineSource.message_ids, true).then(res => {
+      if (res.ok) toast.show({ tone: 'success', message: 'บันทึกครบแล้ว ย้ายชุดนี้ไปที่จัดการแล้ว' })
+      else autoMarked.current = false
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allDone])
+
   const lineBar = lineSource && (
     <section className="space-y-2 rounded-md border border-border bg-card p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
