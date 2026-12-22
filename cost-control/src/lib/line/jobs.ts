@@ -102,7 +102,8 @@ export function groupJobNotices(rows: JobLineRow[], jobGroups: Set<string>): { c
 
   const loose: JobLineRow[] = []
   for (const f of sorted) {
-    if (f.kind === 'text' || !f.group_id || !jobGroups.has(f.group_id)) continue
+    // ไฟล์ Excel ไม่ใช่เอกสารจัดซื้อ ถือเป็น BOQ ของงานที่แจ้งแม้กลุ่มยังไม่ได้ตั้งเป็นกลุ่มเปิดงาน
+    if (f.kind === 'text' || !f.group_id || !(jobGroups.has(f.group_id) || isSpreadsheet(f))) continue
     const t = Date.parse(f.sent_at)
     const near = cards.filter(c => c.group_id === f.group_id && Math.abs(Date.parse(c.sent_at) - t) <= 48 * HOUR)
     let best: JobCard | null = null
