@@ -2,6 +2,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { groupLineDocuments, type LineCard, type LineMessageRow } from './batches'
+import { documentKey } from '@/lib/purchase/duplicates'
 
 // อ่านกล่องไลน์ผ่าน service role หลังตรวจบทบาทที่หน้าเว็บแล้ว ไฟล์อยู่ใต้ line/ ซึ่งไม่ผูกกับโครงการใด
 export const LINE_ROLES = ['management', 'admin', 'purchasing'] as const
@@ -93,13 +94,42 @@ export async function loadLineInbox(days = 30): Promise<{ cards: InboxCard[]; co
   if (!res.ok) return { cards: [], configured: false, documents: false, unread: 0 }
   const names = new Map(groups.map(g => [g.group_id, g.name]))
   // กลุ่มเปิดงานส่ง BOQ และ PO ลูกค้า ไม่ใช่เอกสารจัดซื้อ ไปอยู่ที่หน้าสร้างโครงการแทน
-  const cards = await withUrls(db, groupLineDocuments(res.rows.filter(r => !r.group_id || !jobs.has(r.group_id))))
+  const grouped = groupLineDocuments(res.rows.filter(r => !r.group_id || !jobs.has(r.group_id)))
+  await closeRecorded(db, grouped)
+  const cards = await withUrls(db, grouped)
   return {
     configured: true,
     documents: res.documents,
     unread: cards.filter(c => c.kind === 'unread').reduce((n, c) => n + c.main.length, 0),
     cards: cards.map(c => ({ ...c, group_name: c.group_id ? (names.get(c.group_id) ?? null) : null })),
   }
+}
+
+/**
+ * ใบที่บันทึกในระบบแล้ว (เลขที่เอกสารตรงกับรายการสั่งซื้อที่ไม่ยกเลิก และบันทึกหลังไลน์ส่งมา) ย้ายไปจัดการแล้วเอง
+ * กันกรณีบันทึกเสร็จแต่ไม่ได้กดทำเครื่องหมาย ใบฉบับแก้ไขที่ส่งมาหลังบันทึกยังรอตรวจตามเดิม
+ */
+async function closeRecorded(db: SupabaseClient, cards: LineCard[]): Promise<void> {
+  const open = cards.filter(c => c.kind === 'purchase' && !c.handled && documentKey(c.doc_no))
+  if (!open.length) return
+  const keys = [...new Set(open.map(c => documentKey(c.doc_no)!))]
+  const { data, error } = await db.from('purchase_requests').select('document_key, created_at').in('document_key', keys).neq('status', 'cancelled')
+  if (error || !data?.length) return
+  const saved = new Map<string, string>()
+  for (const r of data as { document_key: string; created_at: string }[]) {
+    const prev = saved.get(r.document_key)
+    if (!prev || r.created_at > prev) saved.set(r.document_key, r.created_at)
+  }
+  const now = new Date().toISOString()
+  const ids: string[] = []
+  for (const c of open) {
+    const at = saved.get(documentKey(c.doc_no)!)
+    if (!at || Date.parse(at) < Date.parse(c.end)) continue
+    ids.push(...c.file_ids)
+    c.handled = true
+    for (const r of [...c.main, ...c.supporting]) r.handled_at = now
+  }
+  if (ids.length) await db.from('line_messages').update({ handled_at: now }).in('id', ids).is('handled_at', null)
 }
 
 export interface LineSource {
