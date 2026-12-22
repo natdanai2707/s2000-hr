@@ -51,22 +51,34 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   }
 
   const { cards } = await loadJobInbox(30)
+  const waiting = cards.some(c => !c.handled)
+  const entry = (
+    <JobNoticeEntry
+      branches={branches ?? []}
+      profiles={(profiles ?? []) as ProfileOption[]}
+      manual={
+        <details className="mt-6 rounded border border-border bg-card">
+          <summary className="flex min-h-12 cursor-pointer items-center px-4 font-semibold">กรอกเองทีละช่อง</summary>
+          <div className="border-t border-border p-4">
+            <ProjectForm branches={branches ?? []} />
+          </div>
+        </details>
+      }
+    />
+  )
   return (
     <div className="max-w-4xl">
       <PageHeader title="สร้างโครงการ" subtitle="เลือกงานที่แจ้งในไลน์ วางข้อความแจ้งเปิด Job พร้อมแนบ BOQ หรือกรอกเองทีละช่อง" backHref="/projects" />
       <LineJobList cards={cards} />
-      <JobNoticeEntry
-        branches={branches ?? []}
-        profiles={(profiles ?? []) as ProfileOption[]}
-        manual={
-          <details className="mt-6 rounded border border-border bg-card">
-            <summary className="flex min-h-12 cursor-pointer items-center px-4 font-semibold">กรอกเองทีละช่อง</summary>
-            <div className="border-t border-border p-4">
-              <ProjectForm branches={branches ?? []} />
-            </div>
-          </details>
-        }
-      />
+      {waiting ? (
+        // มีงานจากไลน์รออยู่ ฟอร์มวางข้อความเองพับไว้ กันกรอกซ้ำแทนการกดเปิดจากการ์ด ซึ่งดึง BOQ จากไลน์ให้
+        <details className="rounded border border-border bg-card">
+          <summary className="flex min-h-12 cursor-pointer items-center px-4 font-semibold">งานที่ไม่ได้แจ้งในไลน์ วางข้อความหรือกรอกเอง</summary>
+          <div className="border-t border-border p-4">{entry}</div>
+        </details>
+      ) : (
+        entry
+      )}
     </div>
   )
 }

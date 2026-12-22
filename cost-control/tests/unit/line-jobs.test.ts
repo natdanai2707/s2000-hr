@@ -89,10 +89,16 @@ describe('จับคู่ไฟล์กับงานที่แจ้ง'
     expect(design.segments).toBe(1)
   })
 
-  it('ไฟล์จากกลุ่มจัดซื้อไม่มาอยู่กับงาน และไฟล์ที่ไม่มีงานแจ้งใกล้ๆ เป็นไฟล์ลอย', () => {
+  it('Excel ในกลุ่มที่ยังไม่ได้ตั้งเป็นกลุ่มเปิดงาน ก็มาอยู่กับงานที่แจ้ง', () => {
+    const rows = [msg({ at: '10:00', text: ONE_LINE, group_id: 'unset' }), file('ค่าออกแบบอาคารโกดัง.xlsx', '10:05', 'unset'), file('po.pdf', '10:06', 'unset')]
+    const { cards } = groupJobNotices(rows, new Set(['jobs']))
+    expect(cards[0].files.map(f => f.file_name)).toEqual(['ค่าออกแบบอาคารโกดัง.xlsx'])
+  })
+
+  it('PDF จากกลุ่มจัดซื้อไม่มาอยู่กับงาน และไฟล์ที่ไม่มีงานแจ้งใกล้ๆ เป็นไฟล์ลอย', () => {
     const rows = [
       msg({ at: '10:00', text: ONE_LINE }),
-      file('ค่าออกแบบอาคารโกดัง.xlsx', '10:05', 'purchase'),
+      file('ค่าออกแบบอาคารโกดัง.pdf', '10:05', 'purchase'),
       msg({ at: '10:00', kind: 'file', file_name: 'old.pdf', file_path: 'line/old.pdf', sent_at: '2026-12-10T10:00:00Z' }),
     ]
     const { cards, loose } = groupJobNotices(rows, new Set(['jobs']))
