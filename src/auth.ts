@@ -97,21 +97,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.isAdmin = approver.is_admin || false
         }
 
-        // แจ้งเตือน admin ถ้าไม่มีในระบบ (ยิงครั้งเดียวตอน login)
-        if (!employee && !approver) {
-          try {
-            await fetch(`${process.env.NEXTAUTH_URL}/api/notify/unregistered`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                lineUserId,
-                displayName: token.name,
-              }),
-            })
-          } catch (e) {
-            console.error('Notify failed:', e)
-          }
-        }
+        // ไม่แจ้ง LINE ตอน login แล้ว — พนักงานใหม่กรอกชื่อลงทะเบียน แล้วระบบแจ้ง HR จาก /api/register แทน
       }
       return token
     },
